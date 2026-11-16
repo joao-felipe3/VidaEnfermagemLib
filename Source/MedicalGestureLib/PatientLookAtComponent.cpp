@@ -4,11 +4,119 @@
 
 #include "Animation/AnimSequenceBase.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/ChildActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "PatientAnimInstance.h"
 #include "PatientVoiceComponent.h"
+
+namespace
+{
+	void FindPatientMeshes(AActor* Owner, USkeletalMeshComponent*& OutBodyMesh, USkeletalMeshComponent*& OutFaceMesh)
+	{
+		OutBodyMesh = nullptr;
+		OutFaceMesh = nullptr;
+
+		if (!Owner)
+		{
+			return;
+		}
+
+		// 1. Procura primeiro dentro de ChildActorComponents (ex.: BP_Emanuel dentro de BP_Patient)
+		TArray<UChildActorComponent*> ChildComps;
+		Owner->GetComponents<UChildActorComponent>(ChildComps);
+		for (UChildActorComponent* ChildComp : ChildComps)
+		{
+			if (!ChildComp)
+			{
+				continue;
+			}
+			AActor* ChildActor = ChildComp->GetChildActor();
+			if (!ChildActor)
+			{
+				continue;
+			}
+
+			TArray<USkeletalMeshComponent*> SkelComps;
+			ChildActor->GetComponents<USkeletalMeshComponent>(SkelComps);
+			for (USkeletalMeshComponent* Skel : SkelComps)
+			{
+				if (!Skel)
+				{
+					continue;
+				}
+				const FString CompName = Skel->GetName().ToLower();
+				const FString AssetName = Skel->GetSkeletalMeshAsset() ? Skel->GetSkeletalMeshAsset()->GetName().ToLower() : FString();
+
+				if (CompName.Contains(TEXT("face")) || AssetName.Contains(TEXT("face")))
+				{
+					OutFaceMesh = Skel;
+				}
+				else if (CompName.Contains(TEXT("body")) || AssetName.Contains(TEXT("body")))
+				{
+					OutBodyMesh = Skel;
+				}
+			}
+
+			if (OutFaceMesh && !OutBodyMesh)
+			{
+				for (USkeletalMeshComponent* Skel : SkelComps)
+				{
+					if (Skel && Skel != OutFaceMesh)
+					{
+						OutBodyMesh = Skel;
+						break;
+					}
+				}
+			}
+		}
+
+		// 2. Se não achou Face ou Body no ChildActor, busca no próprio Owner (ex.: Remy)
+		if (!OutBodyMesh)
+		{
+			TArray<USkeletalMeshComponent*> OwnerSkelComps;
+			Owner->GetComponents<USkeletalMeshComponent>(OwnerSkelComps);
+			for (USkeletalMeshComponent* Skel : OwnerSkelComps)
+			{
+				if (!Skel)
+				{
+					continue;
+				}
+				const FString CompName = Skel->GetName().ToLower();
+				if (CompName.Contains(TEXT("body")))
+				{
+					OutBodyMesh = Skel;
+					break;
+				}
+			}
+			if (!OutBodyMesh && OwnerSkelComps.Num() > 0)
+			{
+				OutBodyMesh = OwnerSkelComps[0];
+			}
+		}
+
+		if (!OutFaceMesh)
+		{
+			OutFaceMesh = OutBodyMesh;
+		}
+	}
+
+	void SetMorphMulti(USkeletalMeshComponent* InMesh, std::initializer_list<FName> Names, float Value)
+	{
+		if (!InMesh)
+		{
+			return;
+		}
+		for (const FName& Name : Names)
+		{
+			if (!Name.IsNone())
+			{
+				InMesh->SetMorphTarget(Name, Value);
+			}
+		}
+	}
+}
 
 UPatientLookAtComponent::UPatientLookAtComponent()
 {
@@ -21,8 +129,14 @@ void UPatientLookAtComponent::BeginPlay()
 	Super::BeginPlay();
 
 	AActor* Owner = GetOwner();
-	Mesh = Owner->FindComponentByClass<USkeletalMeshComponent>();
+	USkeletalMeshComponent* FoundBody = nullptr;
+	USkeletalMeshComponent* FoundFace = nullptr;
+	FindPatientMeshes(Owner, FoundBody, FoundFace);
+
+	Mesh = FoundBody;
+	FaceMesh = FoundFace;
 	Voice = Owner->FindComponentByClass<UPatientVoiceComponent>();
+
 	USkeletalMeshComponent* MeshComponent = Mesh.Get();
 	if (!MeshComponent)
 	{
@@ -37,7 +151,8 @@ void UPatientLookAtComponent::BeginPlay()
 	}
 	if (!Pose)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("PatientLookAt: sem pose base (defina BasePose ou use 'Use Animation Asset' na malha); olhar desligado"));
+		UE_LOG(LogTemp, Log, TEXT("PatientLookAt: sem pose base específica no Body (%s); rotação de cabeça por UPatientAnimInstance desativada, expressões faciais ativas no Face (%s)"),
+			*MeshComponent->GetName(), FaceMesh.IsValid() ? *FaceMesh->GetName() : TEXT("Nenhum"));
 		return;
 	}
 
@@ -92,8 +207,8 @@ void UPatientLookAtComponent::Blink()
 
 void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float Speech)
 {
-	USkeletalMeshComponent* MeshComponent = Mesh.Get();
-	if (!MeshComponent)
+	USkeletalMeshComponent* TargetFace = FaceMesh.IsValid() ? FaceMesh.Get() : Mesh.Get();
+	if (!TargetFace)
 	{
 		return;
 	}
@@ -304,25 +419,16 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 	}
 	const float EffectiveBlink = FMath::Clamp(BlinkWeight + GazeLidFollow, 0.0f, 1.0f);
 
-	const TPair<FName, float> Morphs[] = {
-		{ BlinkMorph, EffectiveBlink },
-		{ BrowUpMorph, BrowUp },
-		{ BrowDownMorph, BrowDown },
-		{ SmileMorph, Smile },
-		{ SquintMorph, Squint },
-		{ BrowInnerUpMorph, BrowInnerUp },
-		{ MouthFrownMorph, MouthFrown },
-		{ NoseWrinkleMorph, NoseWrinkle },
-		{ ChinRaiseMorph, ChinRaise },
-		{ CheekCompressMorph, CheekCompress }
-	};
-	for (const TPair<FName, float>& Morph : Morphs)
-	{
-		if (!Morph.Key.IsNone())
-		{
-			MeshComponent->SetMorphTarget(Morph.Key, Morph.Value);
-		}
-	}
+	SetMorphMulti(TargetFace, { BlinkMorph, TEXT("head_lod0_mesh__eye_blink_L"), TEXT("head_lod0_mesh__eye_blink_R"), TEXT("CTRL_L_eye_blink"), TEXT("CTRL_R_eye_blink") }, EffectiveBlink);
+	SetMorphMulti(TargetFace, { BrowUpMorph, TEXT("head_lod0_mesh__brow_raiseOuter_left"), TEXT("head_lod0_mesh__brow_raiseOuter_right"), TEXT("CTRL_L_brow_raiseOut"), TEXT("CTRL_R_brow_raiseOut") }, BrowUp);
+	SetMorphMulti(TargetFace, { BrowDownMorph, TEXT("head_lod0_mesh__brow_down_L"), TEXT("head_lod0_mesh__brow_down_R"), TEXT("CTRL_L_brow_down"), TEXT("CTRL_R_brow_down") }, BrowDown);
+	SetMorphMulti(TargetFace, { SmileMorph, TEXT("head_lod0_mesh__mouth_cornerPull_left"), TEXT("head_lod0_mesh__mouth_cornerPull_right"), TEXT("CTRL_L_mouth_cornerPull"), TEXT("CTRL_R_mouth_cornerPull") }, Smile);
+	SetMorphMulti(TargetFace, { SquintMorph, TEXT("head_lod0_mesh__eye_squintInner_L"), TEXT("head_lod0_mesh__eye_squintInner_R"), TEXT("CTRL_L_eye_squintInner"), TEXT("CTRL_R_eye_squintInner") }, Squint);
+	SetMorphMulti(TargetFace, { BrowInnerUpMorph, TEXT("head_lod0_mesh__brow_raiseIn_L"), TEXT("head_lod0_mesh__brow_raiseIn_R"), TEXT("CTRL_L_brow_raiseIn"), TEXT("CTRL_R_brow_raiseIn") }, BrowInnerUp);
+	SetMorphMulti(TargetFace, { MouthFrownMorph, TEXT("head_lod0_mesh__mouth_cornerDepress_L"), TEXT("head_lod0_mesh__mouth_cornerDepress_R"), TEXT("CTRL_L_mouth_cornerDepress"), TEXT("CTRL_R_mouth_cornerDepress") }, MouthFrown);
+	SetMorphMulti(TargetFace, { NoseWrinkleMorph, TEXT("head_lod0_mesh__nose_wrinkle_left"), TEXT("head_lod0_mesh__nose_wrinkle_right"), TEXT("CTRL_L_nose_wrinkleUpper"), TEXT("CTRL_R_nose_wrinkleUpper") }, NoseWrinkle);
+	SetMorphMulti(TargetFace, { ChinRaiseMorph, TEXT("head_lod0_mesh__jaw_lowerChinRaise_L"), TEXT("head_lod0_mesh__jaw_lowerChinRaise_R"), TEXT("CTRL_L_jaw_ChinRaiseU"), TEXT("CTRL_R_jaw_ChinRaiseU") }, ChinRaise);
+	SetMorphMulti(TargetFace, { CheekCompressMorph, TEXT("head_lod0_mesh__eye_cheekRaise_L"), TEXT("head_lod0_mesh__eye_cheekRaise_R"), TEXT("CTRL_L_eye_cheekRaise"), TEXT("CTRL_R_eye_cheekRaise") }, CheekCompress);
 
 	// Olhar dos olhos (Gaze tracking nos morph targets para rigs Mixamo sem ossos de olho)
 	if (const UPatientAnimInstance* Instance = AnimInstance.Get())
@@ -337,19 +443,19 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		// CurEyeYaw > 0 = esquerda do paciente; CurEyeYaw < 0 = direita do paciente
 		if (!EyeLookLeftMorph.IsNone())
 		{
-			MeshComponent->SetMorphTarget(EyeLookLeftMorph, NormYaw > 0.0f ? NormYaw : 0.0f);
+			TargetFace->SetMorphTarget(EyeLookLeftMorph, NormYaw > 0.0f ? NormYaw : 0.0f);
 		}
 		if (!EyeLookRightMorph.IsNone())
 		{
-			MeshComponent->SetMorphTarget(EyeLookRightMorph, NormYaw < 0.0f ? -NormYaw : 0.0f);
+			TargetFace->SetMorphTarget(EyeLookRightMorph, NormYaw < 0.0f ? -NormYaw : 0.0f);
 		}
 		if (!EyeLookUpMorph.IsNone())
 		{
-			MeshComponent->SetMorphTarget(EyeLookUpMorph, NormPitch > 0.0f ? NormPitch : 0.0f);
+			TargetFace->SetMorphTarget(EyeLookUpMorph, NormPitch > 0.0f ? NormPitch : 0.0f);
 		}
 		if (!EyeLookDownMorph.IsNone())
 		{
-			MeshComponent->SetMorphTarget(EyeLookDownMorph, NormPitch < 0.0f ? -NormPitch : 0.0f);
+			TargetFace->SetMorphTarget(EyeLookDownMorph, NormPitch < 0.0f ? -NormPitch : 0.0f);
 		}
 	}
 }
@@ -382,9 +488,30 @@ void UPatientLookAtComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		Target = Camera->GetCameraLocation();
 	}
 
-	const FVector Head = MeshComponent->DoesSocketExist(TEXT("Head"))
-		? MeshComponent->GetSocketLocation(TEXT("Head"))
-		: MeshComponent->GetComponentLocation();
+	const USkeletalMeshComponent* HeadComp = FaceMesh.IsValid() ? FaceMesh.Get() : MeshComponent;
+	FName HeadSocket = TEXT("Head");
+	if (HeadComp->DoesSocketExist(TEXT("head")))
+	{
+		HeadSocket = TEXT("head");
+	}
+	else if (HeadComp->DoesSocketExist(TEXT("Head")))
+	{
+		HeadSocket = TEXT("Head");
+	}
+	else if (MeshComponent->DoesSocketExist(TEXT("head")))
+	{
+		HeadComp = MeshComponent;
+		HeadSocket = TEXT("head");
+	}
+	else if (MeshComponent->DoesSocketExist(TEXT("Head")))
+	{
+		HeadComp = MeshComponent;
+		HeadSocket = TEXT("Head");
+	}
+
+	const FVector Head = HeadComp->DoesSocketExist(HeadSocket)
+		? HeadComp->GetSocketLocation(HeadSocket)
+		: HeadComp->GetComponentLocation();
 
 	bool bLook = FVector::Dist(Head, Target) <= EngageDistance || (bLookWhileSpeaking && bSpeaking);
 	if (bOverride)

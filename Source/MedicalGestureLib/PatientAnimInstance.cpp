@@ -132,18 +132,27 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 {
 	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
-	auto Index = [&Bones](FName Name)
+	auto FindBone = [&Bones](std::initializer_list<FName> Names) -> FCompactPoseBoneIndex
 	{
-		return Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Bones.GetPoseBoneIndexForBoneName(Name)));
+		for (FName Name : Names)
+		{
+			const int32 BoneIdx = Bones.GetPoseBoneIndexForBoneName(Name);
+			if (BoneIdx != INDEX_NONE)
+			{
+				return Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIdx));
+			}
+		}
+		return FCompactPoseBoneIndex(INDEX_NONE);
 	};
-	const FCompactPoseBoneIndex Spine1 = Index(Spine1Bone);
-	const FCompactPoseBoneIndex Spine2 = Index(Spine2Bone);
-	const FCompactPoseBoneIndex Neck = Index(NeckBone);
-	const FCompactPoseBoneIndex Head = Index(HeadBone);
-	const FCompactPoseBoneIndex LeftEye = Index(LeftEyeBone);
-	const FCompactPoseBoneIndex RightEye = Index(RightEyeBone);
-	const FCompactPoseBoneIndex LeftShoulder = Index(LeftShoulderBone);
-	const FCompactPoseBoneIndex RightShoulder = Index(RightShoulderBone);
+
+	const FCompactPoseBoneIndex Spine1 = FindBone({ TEXT("Spine1"), TEXT("spine_02"), TEXT("spine_01") });
+	const FCompactPoseBoneIndex Spine2 = FindBone({ TEXT("Spine2"), TEXT("spine_04"), TEXT("spine_03") });
+	const FCompactPoseBoneIndex Neck = FindBone({ TEXT("Neck"), TEXT("neck_01"), TEXT("neck_02") });
+	const FCompactPoseBoneIndex Head = FindBone({ TEXT("Head"), TEXT("head") });
+	const FCompactPoseBoneIndex LeftEye = FindBone({ TEXT("LeftEye"), TEXT("FACIAL_L_Eye"), TEXT("eye_l") });
+	const FCompactPoseBoneIndex RightEye = FindBone({ TEXT("RightEye"), TEXT("FACIAL_R_Eye"), TEXT("eye_r") });
+	const FCompactPoseBoneIndex LeftShoulder = FindBone({ TEXT("LeftShoulder"), TEXT("clavicle_l") });
+	const FCompactPoseBoneIndex RightShoulder = FindBone({ TEXT("RightShoulder"), TEXT("clavicle_r") });
 	if (Neck == INDEX_NONE || Head == INDEX_NONE)
 	{
 		return;
@@ -158,10 +167,24 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const FQuat NeckParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Neck)).GetRotation();
 
 	// Frente do rosto tirada da própria pose: da cabeça para o meio dos olhos, no plano horizontal
-	const FVector EyesCS = bHasEyes
-		? (CSPose.GetComponentSpaceTransform(LeftEye).GetLocation() + CSPose.GetComponentSpaceTransform(RightEye).GetLocation()) * 0.5f
-		: HeadCS.GetLocation() + HeadCS.GetRotation().GetAxisZ() * 10.0f;
-	const FVector Forward = FVector(EyesCS - HeadCS.GetLocation()).GetSafeNormal2D();
+	FVector Forward = FVector::ZeroVector;
+	FVector EyesCS = FVector::ZeroVector;
+	if (bHasEyes)
+	{
+		EyesCS = (CSPose.GetComponentSpaceTransform(LeftEye).GetLocation() + CSPose.GetComponentSpaceTransform(RightEye).GetLocation()) * 0.5f;
+		Forward = FVector(EyesCS - HeadCS.GetLocation()).GetSafeNormal2D();
+	}
+	else
+	{
+		// Para skeletons MetaHuman onde os olhos ficam na malha Face separada:
+		// O vetor frontal da cabeça em Component Space é a direção X da rotação do osso head
+		Forward = FVector(HeadCS.GetRotation().GetAxisX()).GetSafeNormal2D();
+		if (Forward.IsNearlyZero())
+		{
+			Forward = FVector::ForwardVector;
+		}
+		EyesCS = HeadCS.GetLocation() + Forward * 8.0f + FVector::UpVector * 4.0f;
+	}
 	if (Forward.IsNearlyZero())
 	{
 		return;

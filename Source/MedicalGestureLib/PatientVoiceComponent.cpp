@@ -6,6 +6,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/AudioComponent.h"
+#include "Components/ChildActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/Actor.h"
@@ -15,6 +16,110 @@
 
 namespace
 {
+	void FindPatientMeshes(AActor* Owner, USkeletalMeshComponent*& OutBodyMesh, USkeletalMeshComponent*& OutFaceMesh)
+	{
+		OutBodyMesh = nullptr;
+		OutFaceMesh = nullptr;
+
+		if (!Owner)
+		{
+			return;
+		}
+
+		// 1. Procura primeiro dentro de ChildActorComponents (ex.: BP_Emanuel dentro de BP_Patient)
+		TArray<UChildActorComponent*> ChildComps;
+		Owner->GetComponents<UChildActorComponent>(ChildComps);
+		for (UChildActorComponent* ChildComp : ChildComps)
+		{
+			if (!ChildComp)
+			{
+				continue;
+			}
+			AActor* ChildActor = ChildComp->GetChildActor();
+			if (!ChildActor)
+			{
+				continue;
+			}
+
+			TArray<USkeletalMeshComponent*> SkelComps;
+			ChildActor->GetComponents<USkeletalMeshComponent>(SkelComps);
+			for (USkeletalMeshComponent* Skel : SkelComps)
+			{
+				if (!Skel)
+				{
+					continue;
+				}
+				const FString CompName = Skel->GetName().ToLower();
+				const FString AssetName = Skel->GetSkeletalMeshAsset() ? Skel->GetSkeletalMeshAsset()->GetName().ToLower() : FString();
+
+				if (CompName.Contains(TEXT("face")) || AssetName.Contains(TEXT("face")))
+				{
+					OutFaceMesh = Skel;
+				}
+				else if (CompName.Contains(TEXT("body")) || AssetName.Contains(TEXT("body")))
+				{
+					OutBodyMesh = Skel;
+				}
+			}
+
+			if (OutFaceMesh && !OutBodyMesh)
+			{
+				for (USkeletalMeshComponent* Skel : SkelComps)
+				{
+					if (Skel && Skel != OutFaceMesh)
+					{
+						OutBodyMesh = Skel;
+						break;
+					}
+				}
+			}
+		}
+
+		// 2. Se não achou no ChildActor, busca no próprio Owner (ex.: Remy)
+		if (!OutBodyMesh)
+		{
+			TArray<USkeletalMeshComponent*> OwnerSkelComps;
+			Owner->GetComponents<USkeletalMeshComponent>(OwnerSkelComps);
+			for (USkeletalMeshComponent* Skel : OwnerSkelComps)
+			{
+				if (!Skel)
+				{
+					continue;
+				}
+				const FString CompName = Skel->GetName().ToLower();
+				if (CompName.Contains(TEXT("body")))
+				{
+					OutBodyMesh = Skel;
+					break;
+				}
+			}
+			if (!OutBodyMesh && OwnerSkelComps.Num() > 0)
+			{
+				OutBodyMesh = OwnerSkelComps[0];
+			}
+		}
+
+		if (!OutFaceMesh)
+		{
+			OutFaceMesh = OutBodyMesh;
+		}
+	}
+
+	void SetMorphMulti(USkeletalMeshComponent* InMesh, std::initializer_list<FName> Names, float Value)
+	{
+		if (!InMesh)
+		{
+			return;
+		}
+		for (const FName& Name : Names)
+		{
+			if (!Name.IsNone())
+			{
+				InMesh->SetMorphTarget(Name, Value);
+			}
+		}
+	}
+
 	// Compara textos do quiz ignorando aspas, maiúsculas e espaços repetidos
 	FString NormalizeDialogue(const FString& Text)
 	{
@@ -55,7 +160,11 @@ void UPatientVoiceComponent::BeginPlay()
 	Super::BeginPlay();
 
 	AActor* Owner = GetOwner();
-	PatientMesh = Owner->FindComponentByClass<USkeletalMeshComponent>();
+	USkeletalMeshComponent* FoundBody = nullptr;
+	USkeletalMeshComponent* FoundFace = nullptr;
+	FindPatientMeshes(Owner, FoundBody, FoundFace);
+
+	PatientMesh = FoundFace;
 
 	VoiceAudio = NewObject<UAudioComponent>(Owner, TEXT("PatientVoiceAudio"));
 	VoiceAudio->bAutoActivate = false;
@@ -72,9 +181,33 @@ void UPatientVoiceComponent::BeginPlay()
 		VoiceAudio->AttenuationOverrides.AttenuationShapeExtents = FVector(150.0f, 0.0f, 0.0f);
 		VoiceAudio->AttenuationOverrides.FalloffDistance = FalloffDistance;
 	}
-	if (PatientMesh.IsValid())
+
+	USkeletalMeshComponent* AudioMesh = PatientMesh.IsValid() ? PatientMesh.Get() : FoundBody;
+	FName SocketToUse = HeadBoneName;
+	if (AudioMesh)
 	{
-		VoiceAudio->SetupAttachment(PatientMesh.Get(), HeadBoneName);
+		if (!AudioMesh->DoesSocketExist(SocketToUse))
+		{
+			if (AudioMesh->DoesSocketExist(TEXT("head")))
+			{
+				SocketToUse = TEXT("head");
+			}
+			else if (AudioMesh->DoesSocketExist(TEXT("Head")))
+			{
+				SocketToUse = TEXT("Head");
+			}
+			else if (FoundBody && FoundBody->DoesSocketExist(TEXT("head")))
+			{
+				AudioMesh = FoundBody;
+				SocketToUse = TEXT("head");
+			}
+			else if (FoundBody && FoundBody->DoesSocketExist(TEXT("Head")))
+			{
+				AudioMesh = FoundBody;
+				SocketToUse = TEXT("Head");
+			}
+		}
+		VoiceAudio->SetupAttachment(AudioMesh, SocketToUse);
 	}
 	else
 	{
@@ -431,14 +564,31 @@ void UPatientVoiceComponent::ApplyMorphs()
 		return;
 	}
 
-	const FName Morphs[NumChannels] = {
-		JawOpenMorph, MouthPuckerMorph, MouthWideMorph, LowerLipInMorph, LipsPressMorph, UpperLipUpMorph, TongueUpMorph
-	};
-	for (int32 Channel = 0; Channel < NumChannels; ++Channel)
-	{
-		if (!Morphs[Channel].IsNone())
-		{
-			Mesh->SetMorphTarget(Morphs[Channel], CurrentMouth[Channel]);
-		}
-	}
+	// 1. Jaw (abertura de mandíbula / vogais abertas)
+	const float JawVal = CurrentMouth[Jaw];
+	SetMorphMulti(Mesh, { JawOpenMorph, TEXT("head_lod0_mesh__jaw_open"), TEXT("CTRL_C_jaw"), TEXT("JawOpen") }, JawVal);
+
+	// 2. Pucker / Funnel (bico / vogais O e U)
+	const float PuckerVal = CurrentMouth[Pucker];
+	SetMorphMulti(Mesh, { MouthPuckerMorph, TEXT("head_lod0_mesh__mouth_funnel_UL"), TEXT("head_lod0_mesh__mouth_funnel_UR"), TEXT("head_lod0_mesh__mouth_funnel_DL"), TEXT("head_lod0_mesh__mouth_funnel_DR"), TEXT("CTRL_L_mouth_funnelU"), TEXT("CTRL_R_mouth_funnelU") }, PuckerVal);
+
+	// 3. Wide (vogais abertas / sorriso fonético)
+	const float WideVal = CurrentMouth[Wide];
+	SetMorphMulti(Mesh, { MouthWideMorph, TEXT("head_lod0_mesh__mouth_cornerPull_left"), TEXT("head_lod0_mesh__mouth_cornerPull_right"), TEXT("CTRL_L_mouth_cornerPull"), TEXT("CTRL_R_mouth_cornerPull") }, WideVal);
+
+	// 4. LowerLipIn / Bite (consoantes F e V)
+	const float LipInVal = CurrentMouth[LipIn];
+	SetMorphMulti(Mesh, { LowerLipInMorph, TEXT("head_lod0_mesh__mouth_lowerLipBite_L"), TEXT("head_lod0_mesh__mouth_lowerLipBite_R"), TEXT("CTRL_L_mouth_lipBiteD"), TEXT("CTRL_R_mouth_lipBiteD") }, LipInVal);
+
+	// 5. LipsPress (consoantes bilabiais B, M, P)
+	const float PressVal = CurrentMouth[Press];
+	SetMorphMulti(Mesh, { LipsPressMorph, TEXT("head_lod0_mesh__mouth_lipsPurse_UL"), TEXT("head_lod0_mesh__mouth_lipsPurse_UR"), TEXT("head_lod0_mesh__mouth_lipsPurse_DL"), TEXT("head_lod0_mesh__mouth_lipsPurse_DR"), TEXT("CTRL_L_mouth_lipsPressU"), TEXT("CTRL_R_mouth_lipsPressU") }, PressVal);
+
+	// 6. UpperLipUp
+	const float UpperUpVal = CurrentMouth[UpperUp];
+	SetMorphMulti(Mesh, { UpperLipUpMorph, TEXT("head_lod0_mesh__mouth_upperLipRaise_left"), TEXT("head_lod0_mesh__mouth_upperLipRaise_right"), TEXT("CTRL_L_mouth_upperLipRaise"), TEXT("CTRL_R_mouth_upperLipRaise") }, UpperUpVal);
+
+	// 7. TongueUp
+	const float TongueVal = CurrentMouth[TongueUp];
+	SetMorphMulti(Mesh, { TongueUpMorph, TEXT("CTRL_C_tongue_tipMove") }, TongueVal);
 }

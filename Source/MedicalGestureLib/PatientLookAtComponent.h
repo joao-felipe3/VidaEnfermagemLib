@@ -149,6 +149,7 @@ private:
 	void UpdateFace(float DeltaTime, bool bSpeaking, float Speech);
 
 	TWeakObjectPtr<USkeletalMeshComponent> Mesh;
+	TWeakObjectPtr<USkeletalMeshComponent> FaceMesh;
 	TWeakObjectPtr<UPatientVoiceComponent> Voice;
 	TWeakObjectPtr<UPatientAnimInstance> AnimInstance;
 	FVector CustomTarget = FVector::ZeroVector;
