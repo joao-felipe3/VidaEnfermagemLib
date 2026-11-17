@@ -117,6 +117,7 @@ namespace
 			{
 				if (!Name.IsNone())
 				{
+					AnimInst->AddCurveValue(Name, Value, true, true);
 					AnimInst->OverrideCurveValue(Name, Value);
 				}
 			}
@@ -129,6 +130,7 @@ namespace
 			{
 				if (!Name.IsNone())
 				{
+					PostInst->AddCurveValue(Name, Value, true, true);
 					PostInst->OverrideCurveValue(Name, Value);
 				}
 			}
@@ -190,6 +192,11 @@ void UPatientLookAtComponent::EnsureInitialized()
 	if (!MeshComponent)
 	{
 		return;
+	}
+
+	if (AnimInstance.IsValid() && AnimInstance->GetSkelMeshComponent() != MeshComponent)
+	{
+		AnimInstance = nullptr;
 	}
 
 	if (!AnimInstance.IsValid())
@@ -480,85 +487,113 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 
 	SetFaceValue(TargetFace, {
 		BlinkMorph,
+		TEXT("eyeBlinkL"), TEXT("eyeBlinkR"),
+		TEXT("eye_blink_L"), TEXT("eye_blink_R"),
+		TEXT("head_wm1_blink_L"), TEXT("head_wm1_blink_R"),
 		TEXT("EyeBlinkLeft"), TEXT("EyeBlinkRight"),
 		TEXT("CTRL_expressions_eyeBlinkL"), TEXT("CTRL_expressions_eyeBlinkR"),
-		TEXT("head_lod0_mesh__eye_blink_L"), TEXT("head_lod0_mesh__eye_blink_R"),
-		TEXT("CTRL_L_eye_blink"), TEXT("CTRL_R_eye_blink")
+		TEXT("CTRL_L_eye_blink"), TEXT("CTRL_R_eye_blink"),
+		TEXT("head_lod0_mesh__eye_blink_L"), TEXT("head_lod0_mesh__eye_blink_R")
 	}, EffectiveBlink);
 
 	SetFaceValue(TargetFace, {
 		BrowUpMorph,
+		TEXT("browRaiseOuterL"), TEXT("browRaiseOuterR"),
+		TEXT("brow_raiseOuter_left"), TEXT("brow_raiseOuter_right"),
+		TEXT("brow_raise_L"), TEXT("brow_raise_R"),
+		TEXT("head_wm1_browsRaiseOuter_L"), TEXT("head_wm1_browsRaiseOuter_R"),
 		TEXT("BrowOuterUpLeft"), TEXT("BrowOuterUpRight"),
 		TEXT("CTRL_expressions_browRaiseOuterL"), TEXT("CTRL_expressions_browRaiseOuterR"),
-		TEXT("head_lod0_mesh__brow_raiseOuter_left"), TEXT("head_lod0_mesh__brow_raiseOuter_right"),
-		TEXT("CTRL_L_brow_raiseOut"), TEXT("CTRL_R_brow_raiseOut")
+		TEXT("CTRL_L_brow_raiseOut"), TEXT("CTRL_R_brow_raiseOut"),
+		TEXT("head_lod0_mesh__brow_raiseOuter_left"), TEXT("head_lod0_mesh__brow_raiseOuter_right")
 	}, BrowUp);
 
 	SetFaceValue(TargetFace, {
 		BrowDownMorph,
+		TEXT("browDownL"), TEXT("browDownR"),
+		TEXT("brow_down_L"), TEXT("brow_down_R"),
+		TEXT("head_wm2_browsDown_L"), TEXT("head_wm2_browsDown_R"),
 		TEXT("BrowDownLeft"), TEXT("BrowDownRight"),
 		TEXT("CTRL_expressions_browDownL"), TEXT("CTRL_expressions_browDownR"),
-		TEXT("head_lod0_mesh__brow_down_L"), TEXT("head_lod0_mesh__brow_down_R"),
-		TEXT("CTRL_L_brow_down"), TEXT("CTRL_R_brow_down")
+		TEXT("CTRL_L_brow_down"), TEXT("CTRL_R_brow_down"),
+		TEXT("head_lod0_mesh__brow_down_L"), TEXT("head_lod0_mesh__brow_down_R")
 	}, BrowDown);
 
 	SetFaceValue(TargetFace, {
 		SmileMorph,
+		TEXT("mouthCornerPullL"), TEXT("mouthCornerPullR"),
+		TEXT("mouth_cornerPull_left"), TEXT("mouth_cornerPull_right"),
+		TEXT("head_wm3_smile_L"), TEXT("head_wm3_smile_R"),
 		TEXT("MouthSmileLeft"), TEXT("MouthSmileRight"),
 		TEXT("CTRL_expressions_mouthSmileL"), TEXT("CTRL_expressions_mouthSmileR"),
-		TEXT("head_lod0_mesh__mouth_cornerPull_left"), TEXT("head_lod0_mesh__mouth_cornerPull_right"),
-		TEXT("CTRL_L_mouth_cornerPull"), TEXT("CTRL_R_mouth_cornerPull")
+		TEXT("CTRL_expressions_mouthCornerPullL"), TEXT("CTRL_expressions_mouthCornerPullR"),
+		TEXT("CTRL_L_mouth_cornerPull"), TEXT("CTRL_R_mouth_cornerPull"),
+		TEXT("head_lod0_mesh__mouth_cornerPull_left"), TEXT("head_lod0_mesh__mouth_cornerPull_right")
 	}, Smile);
 
 	SetFaceValue(TargetFace, {
 		SquintMorph,
+		TEXT("eyeSquintInnerL"), TEXT("eyeSquintInnerR"),
+		TEXT("eye_squintInner_L"), TEXT("eye_squintInner_R"),
+		TEXT("head_wm1_squintInner_L"), TEXT("head_wm1_squintInner_R"),
 		TEXT("EyeSquintLeft"), TEXT("EyeSquintRight"),
 		TEXT("CTRL_expressions_eyeSquintInnerL"), TEXT("CTRL_expressions_eyeSquintInnerR"),
-		TEXT("head_lod0_mesh__eye_squintInner_L"), TEXT("head_lod0_mesh__eye_squintInner_R"),
-		TEXT("CTRL_L_eye_squintInner"), TEXT("CTRL_R_eye_squintInner")
+		TEXT("CTRL_L_eye_squintInner"), TEXT("CTRL_R_eye_squintInner"),
+		TEXT("head_lod0_mesh__eye_squintInner_L"), TEXT("head_lod0_mesh__eye_squintInner_R")
 	}, Squint);
 
 	SetFaceValue(TargetFace, {
 		BrowInnerUpMorph,
+		TEXT("browRaiseInL"), TEXT("browRaiseInR"),
+		TEXT("brow_raiseIn_L"), TEXT("brow_raiseIn_R"),
+		TEXT("head_wm1_browsRaiseInner_L"), TEXT("head_wm1_browsRaiseInner_R"),
 		TEXT("BrowInnerUp"),
 		TEXT("CTRL_expressions_browRaiseInL"), TEXT("CTRL_expressions_browRaiseInR"),
-		TEXT("head_lod0_mesh__brow_raiseIn_L"), TEXT("head_lod0_mesh__brow_raiseIn_R"),
-		TEXT("CTRL_L_brow_raiseIn"), TEXT("CTRL_R_brow_raiseIn")
+		TEXT("CTRL_L_brow_raiseIn"), TEXT("CTRL_R_brow_raiseIn"),
+		TEXT("head_lod0_mesh__brow_raiseIn_L"), TEXT("head_lod0_mesh__brow_raiseIn_R")
 	}, BrowInnerUp);
 
 	SetFaceValue(TargetFace, {
 		MouthFrownMorph,
+		TEXT("mouthCornerDepressL"), TEXT("mouthCornerDepressR"),
+		TEXT("mouth_cornerDepress_L"), TEXT("mouth_cornerDepress_R"),
 		TEXT("MouthFrownLeft"), TEXT("MouthFrownRight"),
 		TEXT("CTRL_expressions_mouthFrownL"), TEXT("CTRL_expressions_mouthFrownR"),
-		TEXT("head_lod0_mesh__mouth_cornerDepress_L"), TEXT("head_lod0_mesh__mouth_cornerDepress_R"),
-		TEXT("CTRL_L_mouth_cornerDepress"), TEXT("CTRL_R_mouth_cornerDepress")
+		TEXT("CTRL_L_mouth_cornerDepress"), TEXT("CTRL_R_mouth_cornerDepress"),
+		TEXT("head_lod0_mesh__mouth_cornerDepress_L"), TEXT("head_lod0_mesh__mouth_cornerDepress_R")
 	}, MouthFrown);
 
 	SetFaceValue(TargetFace, {
 		NoseWrinkleMorph,
+		TEXT("noseWrinklerL"), TEXT("noseWrinklerR"),
+		TEXT("nose_wrinkle_left"), TEXT("nose_wrinkle_right"),
 		TEXT("NoseSneerLeft"), TEXT("NoseSneerRight"),
 		TEXT("CTRL_expressions_noseWrinkleL"), TEXT("CTRL_expressions_noseWrinkleR"),
-		TEXT("head_lod0_mesh__nose_wrinkle_left"), TEXT("head_lod0_mesh__nose_wrinkle_right"),
-		TEXT("CTRL_L_nose_wrinkleUpper"), TEXT("CTRL_R_nose_wrinkleUpper")
+		TEXT("CTRL_L_nose_wrinkleUpper"), TEXT("CTRL_R_nose_wrinkleUpper"),
+		TEXT("head_lod0_mesh__nose_wrinkle_left"), TEXT("head_lod0_mesh__nose_wrinkle_right")
 	}, NoseWrinkle);
 
 	SetFaceValue(TargetFace, {
 		ChinRaiseMorph,
+		TEXT("chinRaiseL"), TEXT("chinRaiseR"),
+		TEXT("jaw_lowerChinRaise_L"), TEXT("jaw_lowerChinRaise_R"),
 		TEXT("MouthShrugLower"), TEXT("MouthShrugUpper"),
 		TEXT("CTRL_expressions_jawChinRaiseUL"), TEXT("CTRL_expressions_jawChinRaiseUR"),
-		TEXT("head_lod0_mesh__jaw_lowerChinRaise_L"), TEXT("head_lod0_mesh__jaw_lowerChinRaise_R"),
-		TEXT("CTRL_L_jaw_ChinRaiseU"), TEXT("CTRL_R_jaw_ChinRaiseU")
+		TEXT("CTRL_L_jaw_ChinRaiseU"), TEXT("CTRL_R_jaw_ChinRaiseU"),
+		TEXT("head_lod0_mesh__jaw_lowerChinRaise_L"), TEXT("head_lod0_mesh__jaw_lowerChinRaise_R")
 	}, ChinRaise);
 
 	SetFaceValue(TargetFace, {
 		CheekCompressMorph,
+		TEXT("eyeCheekRaiseL"), TEXT("eyeCheekRaiseR"),
+		TEXT("eye_cheekRaise_L"), TEXT("eye_cheekRaise_R"),
 		TEXT("CheekSquintLeft"), TEXT("CheekSquintRight"),
 		TEXT("CTRL_expressions_eyeCheekRaiseL"), TEXT("CTRL_expressions_eyeCheekRaiseR"),
-		TEXT("head_lod0_mesh__eye_cheekRaise_L"), TEXT("head_lod0_mesh__eye_cheekRaise_R"),
-		TEXT("CTRL_L_eye_cheekRaise"), TEXT("CTRL_R_eye_cheekRaise")
+		TEXT("CTRL_L_eye_cheekRaise"), TEXT("CTRL_R_eye_cheekRaise"),
+		TEXT("head_lod0_mesh__eye_cheekRaise_L"), TEXT("head_lod0_mesh__eye_cheekRaise_R")
 	}, CheekCompress);
 
-	// Olhar dos olhos (Gaze tracking nos morph targets para rigs Mixamo sem ossos de olho)
+	// Olhar dos olhos (Gaze tracking nos morph targets e curvas do MetaHuman e Mixamo)
 	if (const UPatientAnimInstance* Instance = AnimInstance.Get())
 	{
 		const float CurEyeYaw = Instance->EyeYaw;
@@ -568,23 +603,42 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		const float NormYaw = FMath::Clamp(CurEyeYaw / SafeMaxYaw, -1.0f, 1.0f);
 		const float NormPitch = FMath::Clamp(CurEyePitch / SafeMaxPitch, -1.0f, 1.0f);
 
-		// CurEyeYaw > 0 = esquerda do paciente; CurEyeYaw < 0 = direita do paciente
-		if (!EyeLookLeftMorph.IsNone())
-		{
-			TargetFace->SetMorphTarget(EyeLookLeftMorph, NormYaw > 0.0f ? NormYaw : 0.0f);
-		}
-		if (!EyeLookRightMorph.IsNone())
-		{
-			TargetFace->SetMorphTarget(EyeLookRightMorph, NormYaw < 0.0f ? -NormYaw : 0.0f);
-		}
-		if (!EyeLookUpMorph.IsNone())
-		{
-			TargetFace->SetMorphTarget(EyeLookUpMorph, NormPitch > 0.0f ? NormPitch : 0.0f);
-		}
-		if (!EyeLookDownMorph.IsNone())
-		{
-			TargetFace->SetMorphTarget(EyeLookDownMorph, NormPitch < 0.0f ? -NormPitch : 0.0f);
-		}
+		const float LeftVal = NormYaw > 0.0f ? NormYaw : 0.0f;
+		const float RightVal = NormYaw < 0.0f ? -NormYaw : 0.0f;
+		const float UpVal = NormPitch > 0.0f ? NormPitch : 0.0f;
+		const float DownVal = NormPitch < 0.0f ? -NormPitch : 0.0f;
+
+		SetFaceValue(TargetFace, {
+			EyeLookLeftMorph,
+			TEXT("eyeLookLeftL"), TEXT("eyeLookLeftR"),
+			TEXT("eye_lookLeft_L"), TEXT("eye_lookLeft_R"),
+			TEXT("EyeLookLeftLeft"), TEXT("EyeLookLeftRight"),
+			TEXT("CTRL_expressions_eyeLookLeftL"), TEXT("CTRL_expressions_eyeLookLeftR")
+		}, LeftVal);
+
+		SetFaceValue(TargetFace, {
+			EyeLookRightMorph,
+			TEXT("eyeLookRightL"), TEXT("eyeLookRightR"),
+			TEXT("eye_lookRight_L"), TEXT("eye_lookRight_R"),
+			TEXT("EyeLookRightLeft"), TEXT("EyeLookRightRight"),
+			TEXT("CTRL_expressions_eyeLookRightL"), TEXT("CTRL_expressions_eyeLookRightR")
+		}, RightVal);
+
+		SetFaceValue(TargetFace, {
+			EyeLookUpMorph,
+			TEXT("eyeLookUpL"), TEXT("eyeLookUpR"),
+			TEXT("eye_lookUp_L"), TEXT("eye_lookUp_R"),
+			TEXT("EyeLookUpLeft"), TEXT("EyeLookUpRight"),
+			TEXT("CTRL_expressions_eyeLookUpL"), TEXT("CTRL_expressions_eyeLookUpR")
+		}, UpVal);
+
+		SetFaceValue(TargetFace, {
+			EyeLookDownMorph,
+			TEXT("eyeLookDownL"), TEXT("eyeLookDownR"),
+			TEXT("eye_lookDown_L"), TEXT("eye_lookDown_R"),
+			TEXT("EyeLookDownLeft"), TEXT("EyeLookDownRight"),
+			TEXT("CTRL_expressions_eyeLookDownL"), TEXT("CTRL_expressions_eyeLookDownR")
+		}, DownVal);
 	}
 }
 

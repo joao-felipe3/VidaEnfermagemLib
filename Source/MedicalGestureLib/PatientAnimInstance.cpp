@@ -19,15 +19,15 @@ namespace
 	const FName RightShoulderBone = TEXT("RightShoulder");
 
 	// Giro simples (Yaw e Pitch)
-	FQuat LookDelta(float YawDeg, float PitchDeg, const FVector& Right)
+	FQuat LookDelta(float YawDeg, float PitchDeg, const FVector& Right, const FVector& Up = FVector::UpVector)
 	{
-		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg)) * FQuat(Right, -FMath::DegreesToRadians(PitchDeg));
+		return FQuat(Up, FMath::DegreesToRadians(YawDeg)) * FQuat(Right, -FMath::DegreesToRadians(PitchDeg));
 	}
 
 	// Giro completo 3-DOF com rolagem frontal (Head tilt natural para escuta e conversação)
-	FQuat LookDelta(float YawDeg, float PitchDeg, float RollDeg, const FVector& Forward, const FVector& Right)
+	FQuat LookDelta(float YawDeg, float PitchDeg, float RollDeg, const FVector& Forward, const FVector& Right, const FVector& Up = FVector::UpVector)
 	{
-		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg))
+		return FQuat(Up, FMath::DegreesToRadians(YawDeg))
 			* FQuat(Right, -FMath::DegreesToRadians(PitchDeg))
 			* FQuat(Forward, FMath::DegreesToRadians(RollDeg));
 	}
@@ -204,10 +204,16 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const FQuat NeckParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Neck)).GetRotation();
 
 	// Frente do rosto e eixos de rotação em Component Space
-	// Em Component Space, personagens Unreal/MetaHuman estão voltados para +X (ForwardVector), +Y é direita, +Z é cima
 	const FVector Forward = FVector::ForwardVector;
 	const FVector Right = FVector::RightVector;
-	FVector EyesCS = HeadCS.GetLocation() + FVector(12.0f, 0.0f, 6.0f);
+
+	// Eixos locais da cabeça no pose da animação atual (ex.: Sitted)
+	const FQuat HeadRot = HeadCS.GetRotation();
+	const FVector HeadForward = HeadRot.GetForwardVector();
+	const FVector HeadRight = HeadRot.GetRightVector();
+	const FVector HeadUp = HeadRot.GetUpVector();
+
+	FVector EyesCS = HeadCS.GetLocation() + HeadRot.RotateVector(FVector(10.0f, 0.0f, 4.0f));
 	if (bHasEyes)
 	{
 		EyesCS = (CSPose.GetComponentSpaceTransform(LeftEye).GetLocation() + CSPose.GetComponentSpaceTransform(RightEye).GetLocation()) * 0.5f;
@@ -267,12 +273,14 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 		RightShoulderLocal.AddToTranslation(RightShoulderParentRot.Inverse().RotateVector(FVector(0.0f, 0.0f, ShoulderLiftZ)));
 	}
 
-	// Ângulos até o alvo em Component Space; atrás do paciente ele desiste de olhar
+	// Ângulos até o alvo em relação à orientação atual da cabeça (elimina overshoot e desvio por pose base inclinada)
 	const FVector Dir = (TargetCS - EyesCS).GetSafeNormal();
-	const float F = Dir.X;
-	const float R = Dir.Y;
-	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(R, F));
-	const float TargetPitch = FMath::RadiansToDegrees(FMath::Atan2(Dir.Z, FMath::Sqrt(F * F + R * R)));
+	const float ForwardDot = FVector::DotProduct(Dir, HeadForward);
+	const float RightDot = FVector::DotProduct(Dir, HeadRight);
+	const float UpDot = FVector::DotProduct(Dir, HeadUp);
+
+	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(RightDot, ForwardDot));
+	const float TargetPitch = FMath::RadiansToDegrees(FMath::Atan2(UpDot, FMath::Sqrt(ForwardDot * ForwardDot + RightDot * RightDot)));
 	const float WantedWeight = FMath::Abs(TargetYaw) < 110.0f ? Engagement : 0.0f;
 	Weight = FMath::FInterpTo(Weight, WantedWeight, DeltaTime, 2.5f);
 
@@ -306,9 +314,9 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float TotalPitch = HeadPitch + IdlePitch + TalkPitch;
 	const float TotalRoll = IdleRoll + TalkRoll;
 
-	// 40% do giro no pescoço e 60% na cabeça
-	const FQuat NeckDelta = LookDelta(TotalYaw * 0.4f, TotalPitch * 0.4f, TotalRoll * 0.4f, Forward, Right);
-	const FQuat HeadDelta = LookDelta(TotalYaw * 0.6f, TotalPitch * 0.6f, TotalRoll * 0.6f, Forward, Right);
+	// 40% do giro no pescoço e 60% na cabeça, alinhados aos eixos fisiológicos da cabeça
+	const FQuat NeckDelta = LookDelta(TotalYaw * 0.4f, TotalPitch * 0.4f, TotalRoll * 0.4f, HeadForward, HeadRight, HeadUp);
+	const FQuat HeadDelta = LookDelta(TotalYaw * 0.6f, TotalPitch * 0.6f, TotalRoll * 0.6f, HeadForward, HeadRight, HeadUp);
 
 	FTransform& NeckLocal = Output.Pose[Neck];
 	NeckLocal.SetRotation((NeckParentRot.Inverse() * NeckDelta * NeckParentRot * NeckLocal.GetRotation()).GetNormalized());
@@ -320,7 +328,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	if (bHasEyes)
 	{
 		const FQuat NewHeadRot = HeadDelta * NeckDelta * HeadCS.GetRotation();
-		const FQuat EyeDelta = LookDelta(EyeYaw, EyePitch, Right);
+		const FQuat EyeDelta = LookDelta(EyeYaw, EyePitch, 0.0f, HeadForward, HeadRight, HeadUp);
 		for (const FCompactPoseBoneIndex Eye : { LeftEye, RightEye })
 		{
 			FTransform& EyeLocal = Output.Pose[Eye];
