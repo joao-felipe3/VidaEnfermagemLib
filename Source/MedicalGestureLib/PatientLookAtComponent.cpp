@@ -155,7 +155,7 @@ UPatientLookAtComponent::UPatientLookAtComponent()
 
 void UPatientLookAtComponent::EnsureInitialized()
 {
-	if (Mesh.IsValid() && FaceMesh.IsValid() && AnimInstance.IsValid())
+	if (Mesh.IsValid() && FaceMesh.IsValid() && AnimInstance.IsValid() && (FaceAnimInstance.IsValid() || FaceMesh == Mesh))
 	{
 		if (!FaceMesh->GetName().Contains(TEXT("remy")))
 		{
@@ -182,6 +182,20 @@ void UPatientLookAtComponent::EnsureInitialized()
 		FaceMesh = FoundFace;
 		// Força LOD 0 para renderizar expressões faciais completas em alta fidelidade com RigLogic ativo
 		FaceMesh->SetForcedLOD(1);
+
+		// Configura UPatientAnimInstance no FaceMesh para alimentar diretamente o RigLogic (Face_PostProcess_AnimBP)
+		if (!FaceAnimInstance.IsValid() || FaceAnimInstance->GetSkelMeshComponent() != FaceMesh.Get())
+		{
+			FaceMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			FaceMesh->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
+			FaceAnimInstance = Cast<UPatientAnimInstance>(FaceMesh->GetAnimInstance());
+			if (FaceAnimInstance.IsValid())
+			{
+				FaceAnimInstance->bIsFaceInstance = true;
+				FaceAnimInstance->MaxEyeYaw = MaxEyeYaw;
+				FaceAnimInstance->MaxEyePitch = MaxEyePitch;
+			}
+		}
 	}
 	if (!Voice.IsValid())
 	{
@@ -603,8 +617,8 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		const float NormYaw = FMath::Clamp(CurEyeYaw / SafeMaxYaw, -1.0f, 1.0f);
 		const float NormPitch = FMath::Clamp(CurEyePitch / SafeMaxPitch, -1.0f, 1.0f);
 
-		const float LeftVal = NormYaw > 0.0f ? NormYaw : 0.0f;
-		const float RightVal = NormYaw < 0.0f ? -NormYaw : 0.0f;
+		const float RightVal = NormYaw > 0.0f ? NormYaw : 0.0f;
+		const float LeftVal = NormYaw < 0.0f ? -NormYaw : 0.0f;
 		const float UpVal = NormPitch > 0.0f ? NormPitch : 0.0f;
 		const float DownVal = NormPitch < 0.0f ? -NormPitch : 0.0f;
 
@@ -640,6 +654,26 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 			TEXT("CTRL_expressions_eyeLookDownL"), TEXT("CTRL_expressions_eyeLookDownR")
 		}, DownVal);
 	}
+
+	// Alimenta as propriedades dos UPatientAnimInstance (Body e Face) para avaliação procedural
+	auto ApplyFaceCurves = [&](UPatientAnimInstance* Inst)
+	{
+		if (!Inst) return;
+		Inst->BlinkWeight = EffectiveBlink;
+		Inst->JawOpen = Speech;
+		Inst->Smile = Smile;
+		Inst->Frown = MouthFrown;
+		Inst->BrowInnerUp = BrowInnerUp;
+		Inst->BrowOuterUp = BrowUp;
+		Inst->BrowDown = BrowDown;
+		Inst->Squint = Squint;
+		Inst->CheekRaise = CheekCompress;
+		Inst->NoseWrinkle = NoseWrinkle;
+		Inst->ChinRaise = ChinRaise;
+		Inst->Speech = Speech;
+	};
+	ApplyFaceCurves(AnimInstance.Get());
+	ApplyFaceCurves(FaceAnimInstance.Get());
 }
 
 void UPatientLookAtComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -647,7 +681,7 @@ void UPatientLookAtComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	// Re-resolução dinâmica de malhas se ainda não encontrou ou se estava com o remy antigo
-	if (!FaceMesh.IsValid() || !Mesh.IsValid() || FaceMesh->GetName().Contains(TEXT("remy")) || !AnimInstance.IsValid())
+	if (!FaceMesh.IsValid() || !Mesh.IsValid() || FaceMesh->GetName().Contains(TEXT("remy")) || !AnimInstance.IsValid() || (!FaceAnimInstance.IsValid() && FaceMesh != Mesh))
 	{
 		EnsureInitialized();
 	}
@@ -662,6 +696,12 @@ void UPatientLookAtComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	if (!Instance || !MeshComponent)
 	{
 		return;
+	}
+
+	if (FaceAnimInstance.IsValid())
+	{
+		FaceAnimInstance->EyeYaw = Instance->EyeYaw;
+		FaceAnimInstance->EyePitch = Instance->EyePitch;
 	}
 
 	// Sincroniza sobreposição de braço e offsets em tempo real

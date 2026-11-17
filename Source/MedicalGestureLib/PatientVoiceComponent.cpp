@@ -1,6 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 #include "PatientVoiceComponent.h"
+#include "PatientAnimInstance.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -551,6 +552,13 @@ void UPatientVoiceComponent::ApplyMorphs() {
   USkeletalMeshComponent *Mesh = PatientMesh.Get();
   if (!Mesh) {
     return;
+  }
+
+  // Se o paciente tiver UPatientAnimInstance ativo (MetaHuman Emanuel), sincroniza as curvas na avaliação
+  if (UPatientAnimInstance* FaceInst = Cast<UPatientAnimInstance>(Mesh->GetAnimInstance())) {
+    FaceInst->JawOpen = CurrentMouth[Jaw];
+    FaceInst->MouthPucker = CurrentMouth[Pucker];
+    FaceInst->MouthWide = CurrentMouth[Wide];
   }
 
   // 1. Jaw (abertura de mandíbula / vogais abertas)

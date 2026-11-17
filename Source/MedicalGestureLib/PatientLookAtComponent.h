@@ -164,6 +164,7 @@ private:
 	TWeakObjectPtr<USkeletalMeshComponent> FaceMesh;
 	TWeakObjectPtr<UPatientVoiceComponent> Voice;
 	TWeakObjectPtr<UPatientAnimInstance> AnimInstance;
+	TWeakObjectPtr<UPatientAnimInstance> FaceAnimInstance;
 	FVector CustomTarget = FVector::ZeroVector;
 	bool bOverride = false;
 	bool bOverrideLook = false;

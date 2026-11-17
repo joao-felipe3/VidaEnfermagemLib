@@ -41,6 +41,22 @@ private:
 	FRotator RightArmOffset = FRotator::ZeroRotator;
 	FRotator RightForeArmOffset = FRotator::ZeroRotator;
 
+	// Curvas faciais transferidas para FPoseContext na avaliação
+	float BlinkWeight = 0.0f;
+	float JawOpen = 0.0f;
+	float MouthPucker = 0.0f;
+	float MouthWide = 0.0f;
+	float Smile = 0.0f;
+	float Frown = 0.0f;
+	float BrowInnerUp = 0.0f;
+	float BrowOuterUp = 0.0f;
+	float BrowDown = 0.0f;
+	float Squint = 0.0f;
+	float CheekRaise = 0.0f;
+	float NoseWrinkle = 0.0f;
+	float ChinRaise = 0.0f;
+	bool bIsFaceInstance = false;
+
 	// Estado
 	float PoseTime = 0.0f;
 	float LifeTime = 0.0f;
@@ -84,12 +100,55 @@ public:
 	float MaxEyePitch = 15.0f;
 	float HeadSpeed = 3.5f;
 
-	// Offset procedural do braço direito para evitar colisão com a cadeira de coleta
+	// Offset procedural do braço direito para evitar colisão com a cadeira de coleta (Zero por padrão para manter a animação Sitted original)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightArmOffset = FRotator(0.0f, -12.0f, 8.0f);
+	FRotator RightArmOffset = FRotator::ZeroRotator;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightForeArmOffset = FRotator(0.0f, -8.0f, 0.0f);
+	FRotator RightForeArmOffset = FRotator::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
+	bool bIsFaceInstance = false;
+
+	// Curvas faciais controladas pelo PatientLookAtComponent e PatientVoiceComponent
+	UPROPERTY(Transient)
+	float BlinkWeight = 0.0f;
+
+	UPROPERTY(Transient)
+	float JawOpen = 0.0f;
+
+	UPROPERTY(Transient)
+	float MouthPucker = 0.0f;
+
+	UPROPERTY(Transient)
+	float MouthWide = 0.0f;
+
+	UPROPERTY(Transient)
+	float Smile = 0.0f;
+
+	UPROPERTY(Transient)
+	float Frown = 0.0f;
+
+	UPROPERTY(Transient)
+	float BrowInnerUp = 0.0f;
+
+	UPROPERTY(Transient)
+	float BrowOuterUp = 0.0f;
+
+	UPROPERTY(Transient)
+	float BrowDown = 0.0f;
+
+	UPROPERTY(Transient)
+	float Squint = 0.0f;
+
+	UPROPERTY(Transient)
+	float CheekRaise = 0.0f;
+
+	UPROPERTY(Transient)
+	float NoseWrinkle = 0.0f;
+
+	UPROPERTY(Transient)
+	float ChinRaise = 0.0f;
 
 	// Rotação calculada dos olhos (graus) para direcionar os morph targets no UPatientLookAtComponent
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "LookAt")

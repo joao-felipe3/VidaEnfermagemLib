@@ -17,20 +17,6 @@ namespace
 	const FName RightEyeBone = TEXT("RightEye");
 	const FName LeftShoulderBone = TEXT("LeftShoulder");
 	const FName RightShoulderBone = TEXT("RightShoulder");
-
-	// Giro simples (Yaw e Pitch)
-	FQuat LookDelta(float YawDeg, float PitchDeg, const FVector& Right, const FVector& Up = FVector::UpVector)
-	{
-		return FQuat(Up, FMath::DegreesToRadians(YawDeg)) * FQuat(Right, -FMath::DegreesToRadians(PitchDeg));
-	}
-
-	// Giro completo 3-DOF com rolagem frontal (Head tilt natural para escuta e conversação)
-	FQuat LookDelta(float YawDeg, float PitchDeg, float RollDeg, const FVector& Forward, const FVector& Right, const FVector& Up = FVector::UpVector)
-	{
-		return FQuat(Up, FMath::DegreesToRadians(YawDeg))
-			* FQuat(Right, -FMath::DegreesToRadians(PitchDeg))
-			* FQuat(Forward, FMath::DegreesToRadians(RollDeg));
-	}
 }
 
 void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
@@ -49,6 +35,23 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	HeadSpeed = Instance->HeadSpeed;
 	RightArmOffset = Instance->RightArmOffset;
 	RightForeArmOffset = Instance->RightForeArmOffset;
+
+	// Transfere as curvas faciais para a avaliação do pose
+	BlinkWeight = Instance->BlinkWeight;
+	JawOpen = Instance->JawOpen;
+	MouthPucker = Instance->MouthPucker;
+	MouthWide = Instance->MouthWide;
+	Smile = Instance->Smile;
+	Frown = Instance->Frown;
+	BrowInnerUp = Instance->BrowInnerUp;
+	BrowOuterUp = Instance->BrowOuterUp;
+	BrowDown = Instance->BrowDown;
+	Squint = Instance->Squint;
+	CheekRaise = Instance->CheekRaise;
+	NoseWrinkle = Instance->NoseWrinkle;
+	ChinRaise = Instance->ChinRaise;
+	bIsFaceInstance = Instance->bIsFaceInstance;
+
 	if (const USkeletalMeshComponent* Mesh = Instance->GetSkelMeshComponent())
 	{
 		TargetCS = Mesh->GetComponentTransform().InverseTransformPosition(Instance->LookTargetWorld);
@@ -123,46 +126,159 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	if (!BasePose)
 	{
 		Output.ResetToRefPose();
-		return true;
 	}
-
-	FAnimationPoseData PoseData(Output);
-	BasePose->GetAnimationPose(PoseData, FAnimExtractContext(static_cast<double>(PoseTime), false, FDeltaTimeRecord(), true));
-
-	// Se houver ArmOverlayPose (ex.: Sitted_Ajustado), sobrepõe a pose do braço direito mantendo o resto do corpo (pernas) no loop animado do BasePose
-	if (ArmOverlayPose)
+	else
 	{
-		FPoseContext ArmContext(Output);
-		FAnimationPoseData ArmPoseData(ArmContext);
-		ArmOverlayPose->GetAnimationPose(ArmPoseData, FAnimExtractContext(0.0, false, FDeltaTimeRecord(), true));
+		FAnimationPoseData PoseData(Output);
+		BasePose->GetAnimationPose(PoseData, FAnimExtractContext(static_cast<double>(PoseTime), false, FDeltaTimeRecord(), true));
 
-		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
-		for (FName BoneName : {
-			TEXT("clavicle_r"), TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"),
-			TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"),
-			TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r"),
-			TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r"),
-			TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r"),
-			TEXT("thumb_01_r"), TEXT("thumb_02_r"), TEXT("thumb_03_r"),
-			TEXT("upperarm_twist_01_r"), TEXT("upperarm_twist_02_r"),
-			TEXT("lowerarm_twist_01_r"), TEXT("lowerarm_twist_02_r"),
-			TEXT("upperarm_bck_r"), TEXT("upperarm_fwd_r"), TEXT("upperarm_in_r"), TEXT("upperarm_out_r"),
-			TEXT("lowerarm_bck_r"), TEXT("lowerarm_fwd_r"), TEXT("lowerarm_in_r"), TEXT("lowerarm_out_r")
-		})
+		// Se houver ArmOverlayPose (ex.: Sitted_Ajustado), sobrepõe a pose do braço direito mantendo o resto do corpo (pernas) no loop animado do BasePose
+		if (ArmOverlayPose)
 		{
-			const int32 BoneIdx = Bones.GetPoseBoneIndexForBoneName(BoneName);
-			if (BoneIdx != INDEX_NONE)
+			FPoseContext ArmContext(Output);
+			FAnimationPoseData ArmPoseData(ArmContext);
+			ArmOverlayPose->GetAnimationPose(ArmPoseData, FAnimExtractContext(0.0, false, FDeltaTimeRecord(), true));
+
+			const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+			for (FName BoneName : {
+				TEXT("clavicle_r"), TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"),
+				TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"),
+				TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r"),
+				TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r"),
+				TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r"),
+				TEXT("thumb_01_r"), TEXT("thumb_02_r"), TEXT("thumb_03_r"),
+				TEXT("upperarm_twist_01_r"), TEXT("upperarm_twist_02_r"),
+				TEXT("lowerarm_twist_01_r"), TEXT("lowerarm_twist_02_r"),
+				TEXT("upperarm_bck_r"), TEXT("upperarm_fwd_r"), TEXT("upperarm_in_r"), TEXT("upperarm_out_r"),
+				TEXT("lowerarm_bck_r"), TEXT("lowerarm_fwd_r"), TEXT("lowerarm_in_r"), TEXT("lowerarm_out_r")
+			})
 			{
-				const FCompactPoseBoneIndex CompactIdx = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIdx));
-				if (CompactIdx != INDEX_NONE)
+				const int32 BoneIdx = Bones.GetPoseBoneIndexForBoneName(BoneName);
+				if (BoneIdx != INDEX_NONE)
 				{
-					Output.Pose[CompactIdx] = ArmContext.Pose[CompactIdx];
+					const FCompactPoseBoneIndex CompactIdx = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIdx));
+					if (CompactIdx != INDEX_NONE)
+					{
+						Output.Pose[CompactIdx] = ArmContext.Pose[CompactIdx];
+					}
 				}
 			}
 		}
 	}
 
-	ApplyLook(Output);
+	// Injeta curvas faciais diretamente no FPoseContext nativo (Output.Curve)
+	// RigLogic (AnimNode_RigLogic) lê diretamente de InputContext.Curve para acionar os 843 ossos da face!
+	Output.Curve.Set(TEXT("CTRL_L_eye_blink"), BlinkWeight);
+	Output.Curve.Set(TEXT("CTRL_R_eye_blink"), BlinkWeight);
+	Output.Curve.Set(TEXT("CTRL_C_jaw"), JawOpen);
+	Output.Curve.Set(TEXT("CTRL_C_jaw_openExtreme"), JawOpen);
+	Output.Curve.Set(TEXT("CTRL_L_mouth_cornerPull"), Smile);
+	Output.Curve.Set(TEXT("CTRL_R_mouth_cornerPull"), Smile);
+	Output.Curve.Set(TEXT("CTRL_L_mouth_cornerDepress"), Frown);
+	Output.Curve.Set(TEXT("CTRL_R_mouth_cornerDepress"), Frown);
+	Output.Curve.Set(TEXT("CTRL_L_brow_raiseIn"), BrowInnerUp);
+	Output.Curve.Set(TEXT("CTRL_R_brow_raiseIn"), BrowInnerUp);
+	Output.Curve.Set(TEXT("CTRL_L_brow_raiseOut"), BrowOuterUp);
+	Output.Curve.Set(TEXT("CTRL_R_brow_raiseOut"), BrowOuterUp);
+	Output.Curve.Set(TEXT("CTRL_L_brow_down"), BrowDown);
+	Output.Curve.Set(TEXT("CTRL_R_brow_down"), BrowDown);
+	Output.Curve.Set(TEXT("CTRL_L_eye_squintInner"), Squint);
+	Output.Curve.Set(TEXT("CTRL_R_eye_squintInner"), Squint);
+	Output.Curve.Set(TEXT("CTRL_L_eye_cheekRaise"), CheekRaise);
+	Output.Curve.Set(TEXT("CTRL_R_eye_cheekRaise"), CheekRaise);
+	Output.Curve.Set(TEXT("CTRL_L_nose_wrinkleUpper"), NoseWrinkle);
+	Output.Curve.Set(TEXT("CTRL_R_nose_wrinkleUpper"), NoseWrinkle);
+	Output.Curve.Set(TEXT("CTRL_L_jaw_ChinRaiseU"), ChinRaise);
+	Output.Curve.Set(TEXT("CTRL_R_jaw_ChinRaiseU"), ChinRaise);
+
+	// Curvas ARKit padrão
+	Output.Curve.Set(TEXT("eyeBlinkLeft"), BlinkWeight);
+	Output.Curve.Set(TEXT("eyeBlinkRight"), BlinkWeight);
+	Output.Curve.Set(TEXT("eyeBlinkL"), BlinkWeight);
+	Output.Curve.Set(TEXT("eyeBlinkR"), BlinkWeight);
+	Output.Curve.Set(TEXT("jawOpen"), JawOpen);
+	Output.Curve.Set(TEXT("mouthSmileLeft"), Smile);
+	Output.Curve.Set(TEXT("mouthSmileRight"), Smile);
+	Output.Curve.Set(TEXT("mouthSmileL"), Smile);
+	Output.Curve.Set(TEXT("mouthSmileR"), Smile);
+	Output.Curve.Set(TEXT("mouthFrownLeft"), Frown);
+	Output.Curve.Set(TEXT("mouthFrownRight"), Frown);
+	Output.Curve.Set(TEXT("browInnerUp"), BrowInnerUp);
+	Output.Curve.Set(TEXT("browDownLeft"), BrowDown);
+	Output.Curve.Set(TEXT("browDownRight"), BrowDown);
+	Output.Curve.Set(TEXT("browOuterUpLeft"), BrowOuterUp);
+	Output.Curve.Set(TEXT("browOuterUpRight"), BrowOuterUp);
+
+	// Morph targets diretos de alta resolução no LOD 0
+	Output.Curve.Set(TEXT("head_lod0_mesh__eye_blink_L"), BlinkWeight);
+	Output.Curve.Set(TEXT("head_lod0_mesh__eye_blink_R"), BlinkWeight);
+	Output.Curve.Set(TEXT("cartilage_lod0_mesh__eye_blink_L"), BlinkWeight);
+	Output.Curve.Set(TEXT("cartilage_lod0_mesh__eye_blink_R"), BlinkWeight);
+	Output.Curve.Set(TEXT("head_lod0_mesh__jaw_open"), JawOpen);
+	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_cornerPull_left"), Smile);
+	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_cornerPull_right"), Smile);
+	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_cornerDepress_L"), Frown);
+	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_cornerDepress_R"), Frown);
+	Output.Curve.Set(TEXT("head_lod0_mesh__brow_down_L"), BrowDown);
+	Output.Curve.Set(TEXT("head_lod0_mesh__brow_down_R"), BrowDown);
+	Output.Curve.Set(TEXT("head_lod0_mesh__brow_raiseIn_L"), BrowInnerUp);
+	Output.Curve.Set(TEXT("head_lod0_mesh__brow_raiseIn_R"), BrowInnerUp);
+	Output.Curve.Set(TEXT("head_lod0_mesh__brow_raiseOuter_left"), BrowOuterUp);
+	Output.Curve.Set(TEXT("head_lod0_mesh__brow_raiseOuter_right"), BrowOuterUp);
+	Output.Curve.Set(TEXT("head_lod0_mesh__eye_squintInner_L"), Squint);
+	Output.Curve.Set(TEXT("head_lod0_mesh__eye_squintInner_R"), Squint);
+	Output.Curve.Set(TEXT("head_lod0_mesh__eye_cheekRaise_L"), CheekRaise);
+	Output.Curve.Set(TEXT("head_lod0_mesh__eye_cheekRaise_R"), CheekRaise);
+
+	// Pucker / Funnel
+	Output.Curve.Set(TEXT("CTRL_expressions_mouthFunnel"), MouthPucker);
+	Output.Curve.Set(TEXT("CTRL_L_mouth_funnelU"), MouthPucker);
+	Output.Curve.Set(TEXT("CTRL_R_mouth_funnelU"), MouthPucker);
+	Output.Curve.Set(TEXT("mouthPucker_L"), MouthPucker);
+	Output.Curve.Set(TEXT("mouthPucker_R"), MouthPucker);
+	Output.Curve.Set(TEXT("mouthFunnel"), MouthPucker);
+	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_funnel_UL"), MouthPucker);
+	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_funnel_UR"), MouthPucker);
+	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_funnel_DL"), MouthPucker);
+	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_funnel_DR"), MouthPucker);
+
+	// Wide / Stretch
+	Output.Curve.Set(TEXT("CTRL_expressions_mouthStretchL"), MouthWide);
+	Output.Curve.Set(TEXT("CTRL_expressions_mouthStretchR"), MouthWide);
+	Output.Curve.Set(TEXT("mouthStretchL"), MouthWide);
+	Output.Curve.Set(TEXT("mouthStretchR"), MouthWide);
+
+	// Olhar dos olhos (Gaze tracking nas curvas do RigLogic e morph targets)
+	const float SafeMaxYaw = FMath::Max(MaxEyeYaw, 1.0f);
+	const float SafeMaxPitch = FMath::Max(MaxEyePitch, 1.0f);
+	const float NormEyeYaw = FMath::Clamp(EyeYaw / SafeMaxYaw, -1.0f, 1.0f);
+	const float NormEyePitch = FMath::Clamp(EyePitch / SafeMaxPitch, -1.0f, 1.0f);
+	const float EyeRightVal = NormEyeYaw > 0.0f ? NormEyeYaw : 0.0f;
+	const float EyeLeftVal = NormEyeYaw < 0.0f ? -NormEyeYaw : 0.0f;
+	const float EyeUpVal = NormEyePitch > 0.0f ? NormEyePitch : 0.0f;
+	const float EyeDownVal = NormEyePitch < 0.0f ? -NormEyePitch : 0.0f;
+
+	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookLeftL"), EyeLeftVal);
+	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookLeftR"), EyeLeftVal);
+	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookRightL"), EyeRightVal);
+	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookRightR"), EyeRightVal);
+	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookUpL"), EyeUpVal);
+	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookUpR"), EyeUpVal);
+	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookDownL"), EyeDownVal);
+	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookDownR"), EyeDownVal);
+	Output.Curve.Set(TEXT("eyeLookLeftL"), EyeLeftVal);
+	Output.Curve.Set(TEXT("eyeLookLeftR"), EyeLeftVal);
+	Output.Curve.Set(TEXT("eyeLookRightL"), EyeRightVal);
+	Output.Curve.Set(TEXT("eyeLookRightR"), EyeRightVal);
+	Output.Curve.Set(TEXT("eyeLookUpL"), EyeUpVal);
+	Output.Curve.Set(TEXT("eyeLookUpR"), EyeUpVal);
+	Output.Curve.Set(TEXT("eyeLookDownL"), EyeDownVal);
+	Output.Curve.Set(TEXT("eyeLookDownR"), EyeDownVal);
+
+	if (!bIsFaceInstance)
+	{
+		ApplyLook(Output);
+	}
 	return true;
 }
 
@@ -203,17 +319,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const FTransform NeckCS = CSPose.GetComponentSpaceTransform(Neck);
 	const FQuat NeckParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Neck)).GetRotation();
 
-	// Frente do rosto e eixos de rotação em Component Space
-	const FVector Forward = FVector::ForwardVector;
-	const FVector Right = FVector::RightVector;
-
-	// Eixos locais da cabeça no pose da animação atual (ex.: Sitted)
-	const FQuat HeadRot = HeadCS.GetRotation();
-	const FVector HeadForward = HeadRot.GetForwardVector();
-	const FVector HeadRight = HeadRot.GetRightVector();
-	const FVector HeadUp = HeadRot.GetUpVector();
-
-	FVector EyesCS = HeadCS.GetLocation() + HeadRot.RotateVector(FVector(10.0f, 0.0f, 4.0f));
+	FVector EyesCS = HeadCS.GetLocation() + FVector(10.0f, 0.0f, 4.0f);
 	if (bHasEyes)
 	{
 		EyesCS = (CSPose.GetComponentSpaceTransform(LeftEye).GetLocation() + CSPose.GetComponentSpaceTransform(RightEye).GetLocation()) * 0.5f;
@@ -243,7 +349,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 
 	if (Spine1 != INDEX_NONE && Spine2 != INDEX_NONE)
 	{
-		const FQuat SpineDelta = LookDelta(0.0f, TotalSpinePitch * 0.5f, TotalSpineRoll * 0.5f, Forward, Right);
+		const FQuat SpineDelta = FRotator(TotalSpinePitch * 0.5f, 0.0f, TotalSpineRoll * 0.5f).Quaternion();
 
 		const FQuat Spine1ParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Spine1)).GetRotation();
 		FTransform& Spine1Local = Output.Pose[Spine1];
@@ -262,33 +368,33 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 
 		const FQuat LeftShoulderParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(LeftShoulder)).GetRotation();
 		FTransform& LeftShoulderLocal = Output.Pose[LeftShoulder];
-		const FQuat ShoulderDeltaL = LookDelta(0.0f, ClaviclePitch * 0.6f, Right);
+		const FQuat ShoulderDeltaL = FRotator(ClaviclePitch * 0.6f, 0.0f, 0.0f).Quaternion();
 		LeftShoulderLocal.SetRotation((LeftShoulderParentRot.Inverse() * ShoulderDeltaL * LeftShoulderParentRot * LeftShoulderLocal.GetRotation()).GetNormalized());
 		LeftShoulderLocal.AddToTranslation(LeftShoulderParentRot.Inverse().RotateVector(FVector(0.0f, 0.0f, ShoulderLiftZ)));
 
 		const FQuat RightShoulderParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(RightShoulder)).GetRotation();
 		FTransform& RightShoulderLocal = Output.Pose[RightShoulder];
-		const FQuat ShoulderDeltaR = LookDelta(0.0f, ClaviclePitch * 0.6f, Right);
+		const FQuat ShoulderDeltaR = FRotator(ClaviclePitch * 0.6f, 0.0f, 0.0f).Quaternion();
 		RightShoulderLocal.SetRotation((RightShoulderParentRot.Inverse() * ShoulderDeltaR * RightShoulderParentRot * RightShoulderLocal.GetRotation()).GetNormalized());
 		RightShoulderLocal.AddToTranslation(RightShoulderParentRot.Inverse().RotateVector(FVector(0.0f, 0.0f, ShoulderLiftZ)));
 	}
 
-	// Ângulos até o alvo em relação à orientação atual da cabeça (elimina overshoot e desvio por pose base inclinada)
+	// Ângulos até o alvo em Component Space:
+	// Na convenção padrão da Unreal Engine: +X é Frente, +Y é Direita, +Z é Cima
 	const FVector Dir = (TargetCS - EyesCS).GetSafeNormal();
-	const float ForwardDot = FVector::DotProduct(Dir, HeadForward);
-	const float RightDot = FVector::DotProduct(Dir, HeadRight);
-	const float UpDot = FVector::DotProduct(Dir, HeadUp);
+	const float DistXY = FMath::Sqrt(Dir.X * Dir.X + Dir.Y * Dir.Y);
 
-	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(RightDot, ForwardDot));
-	const float TargetPitch = FMath::RadiansToDegrees(FMath::Atan2(UpDot, FMath::Sqrt(ForwardDot * ForwardDot + RightDot * RightDot)));
+	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+	const float TargetPitch = FMath::RadiansToDegrees(FMath::Atan2(Dir.Z, DistXY));
 	const float WantedWeight = FMath::Abs(TargetYaw) < 110.0f ? Engagement : 0.0f;
 	Weight = FMath::FInterpTo(Weight, WantedWeight, DeltaTime, 2.5f);
 
-	// Cabeça segue devagar; os olhos chegam antes e cobrem o que a cabeça não alcança
+	// Cabeça segue devagar; os olhos chegam antes e cobrem o restante
 	const float WantedHeadYaw = FMath::Clamp(TargetYaw, -MaxHeadYaw, MaxHeadYaw) * Weight;
 	const float WantedHeadPitch = FMath::Clamp(TargetPitch, -MaxHeadPitch, MaxHeadPitch) * Weight;
 	HeadYaw = FMath::FInterpTo(HeadYaw, WantedHeadYaw, DeltaTime, HeadSpeed);
 	HeadPitch = FMath::FInterpTo(HeadPitch, WantedHeadPitch, DeltaTime, HeadSpeed);
+
 	// Micro-tremor nistágmico fisiológico contínuo (~1.4 Hz, micromovimento essencial para vida foveal)
 	const float EyeTremorX = 0.35f * FMath::Sin(LifeTime * 8.8f) + 0.15f * FMath::Sin(LifeTime * 23.0f);
 	const float EyeTremorY = 0.25f * FMath::Cos(LifeTime * 11.3f);
@@ -314,9 +420,9 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float TotalPitch = HeadPitch + IdlePitch + TalkPitch;
 	const float TotalRoll = IdleRoll + TalkRoll;
 
-	// 40% do giro no pescoço e 60% na cabeça, alinhados aos eixos fisiológicos da cabeça
-	const FQuat NeckDelta = LookDelta(TotalYaw * 0.4f, TotalPitch * 0.4f, TotalRoll * 0.4f, HeadForward, HeadRight, HeadUp);
-	const FQuat HeadDelta = LookDelta(TotalYaw * 0.6f, TotalPitch * 0.6f, TotalRoll * 0.6f, HeadForward, HeadRight, HeadUp);
+	// 35% do giro no pescoço e 65% na cabeça, em rotação nativa de Component Space (FRotator(Pitch, Yaw, Roll).Quaternion())
+	const FQuat NeckDelta = FRotator(TotalPitch * 0.35f, TotalYaw * 0.35f, TotalRoll * 0.35f).Quaternion();
+	const FQuat HeadDelta = FRotator(TotalPitch * 0.65f, TotalYaw * 0.65f, TotalRoll * 0.65f).Quaternion();
 
 	FTransform& NeckLocal = Output.Pose[Neck];
 	NeckLocal.SetRotation((NeckParentRot.Inverse() * NeckDelta * NeckParentRot * NeckLocal.GetRotation()).GetNormalized());
@@ -328,7 +434,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	if (bHasEyes)
 	{
 		const FQuat NewHeadRot = HeadDelta * NeckDelta * HeadCS.GetRotation();
-		const FQuat EyeDelta = LookDelta(EyeYaw, EyePitch, 0.0f, HeadForward, HeadRight, HeadUp);
+		const FQuat EyeDelta = FRotator(EyePitch, EyeYaw, 0.0f).Quaternion();
 		for (const FCompactPoseBoneIndex Eye : { LeftEye, RightEye })
 		{
 			FTransform& EyeLocal = Output.Pose[Eye];
