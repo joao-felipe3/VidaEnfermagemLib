@@ -37,12 +37,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt", meta = (ClampMin = "0"))
 	float EngageDistance = 500.0f;
 
-	// Offset procedural do braço direito para evitar colisão com a cadeira de coleta
+	// Offset procedural do braço direito se o usuário desejar afastar o braço da cadeira de coleta
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightArmOffset = FRotator(0.0f, -12.0f, 8.0f);
+	FRotator RightArmOffset = FRotator::ZeroRotator;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightForeArmOffset = FRotator(0.0f, -8.0f, 0.0f);
+	FRotator RightForeArmOffset = FRotator::ZeroRotator;
 
 	// Olhar para o estudante sempre que o paciente estiver falando, mesmo de longe
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")

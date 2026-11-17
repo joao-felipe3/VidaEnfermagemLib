@@ -96,11 +96,20 @@ void SetFaceValue(USkeletalMeshComponent *InMesh,
     return;
   }
 
-  // 1. MetaHuman Animation Curves (LOD 0, 1, 2, 3 - RigLogic)
+  // 1. MetaHuman Animation Curves (LOD 0, 1, 2, 3 - RigLogic) no AnimInstance principal
   if (UAnimInstance *AnimInst = InMesh->GetAnimInstance()) {
     for (const FName &Name : Names) {
       if (!Name.IsNone()) {
         AnimInst->OverrideCurveValue(Name, Value);
+      }
+    }
+  }
+
+  // 1b. MetaHuman Animation Curves no PostProcess AnimInstance (onde o RigLogic avalia)
+  if (UAnimInstance *PostInst = InMesh->GetPostProcessInstance()) {
+    for (const FName &Name : Names) {
+      if (!Name.IsNone()) {
+        PostInst->OverrideCurveValue(Name, Value);
       }
     }
   }
@@ -153,7 +162,6 @@ void UPatientVoiceComponent::BeginPlay() {
 
   if (FoundFace) {
     PatientMesh = FoundFace;
-    FoundFace->SetDisablePostProcessBlueprint(true);
     FoundFace->SetForcedLOD(1);
   } else {
     PatientMesh = FoundBody;
@@ -497,7 +505,6 @@ void UPatientVoiceComponent::TickComponent(
     FindPatientMeshes(GetOwner(), FoundBody, FoundFace);
     if (FoundFace) {
       PatientMesh = FoundFace;
-      FoundFace->SetDisablePostProcessBlueprint(true);
       FoundFace->SetForcedLOD(1);
     } else if (FoundBody) {
       PatientMesh = FoundBody;
@@ -538,8 +545,10 @@ void UPatientVoiceComponent::ApplyMorphs() {
   // 1. Jaw (abertura de mandíbula / vogais abertas)
   const float JawVal = CurrentMouth[Jaw];
   SetFaceValue(Mesh,
-               {JawOpenMorph, TEXT("JawOpen"), TEXT("CTRL_expressions_jawOpen"),
-                TEXT("head_lod0_mesh__jaw_open"), TEXT("CTRL_C_jaw")},
+               {JawOpenMorph, TEXT("JawOpen"), TEXT("jawOpen"),
+                TEXT("CTRL_expressions_jawOpen"), TEXT("CTRL_C_jaw"),
+                TEXT("CTRL_C_jaw_openExtreme"),
+                TEXT("head_lod0_mesh__jaw_open")},
                JawVal);
 
   // 2. Pucker / Funnel (bico / vogais O e U)

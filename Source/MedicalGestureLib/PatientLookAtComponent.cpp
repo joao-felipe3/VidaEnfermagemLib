@@ -3,6 +3,7 @@
 #include "PatientLookAtComponent.h"
 
 #include "Animation/AnimSequenceBase.h"
+#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -109,7 +110,7 @@ namespace
 			return;
 		}
 
-		// 1. MetaHuman Animation Curves (LOD 0, 1, 2, 3 - RigLogic)
+		// 1. MetaHuman Animation Curves (LOD 0, 1, 2, 3 - RigLogic) no AnimInstance principal
 		if (UAnimInstance* AnimInst = InMesh->GetAnimInstance())
 		{
 			for (const FName& Name : Names)
@@ -117,6 +118,18 @@ namespace
 				if (!Name.IsNone())
 				{
 					AnimInst->OverrideCurveValue(Name, Value);
+				}
+			}
+		}
+
+		// 1b. MetaHuman Animation Curves no PostProcess AnimInstance (onde o RigLogic avalia)
+		if (UAnimInstance* PostInst = InMesh->GetPostProcessInstance())
+		{
+			for (const FName& Name : Names)
+			{
+				if (!Name.IsNone())
+				{
+					PostInst->OverrideCurveValue(Name, Value);
 				}
 			}
 		}
@@ -165,9 +178,7 @@ void UPatientLookAtComponent::EnsureInitialized()
 	if (FoundFace)
 	{
 		FaceMesh = FoundFace;
-		// Desativa PostProcessAnimBP (RigLogic) para permitir que SetMorphTarget deforme a face diretamente sem ser zerado,
-		// e força LOD 0 onde todos os 823 morph targets da cabeça existem.
-		FaceMesh->SetDisablePostProcessBlueprint(true);
+		// Força LOD 0 para renderizar expressões faciais completas em alta fidelidade com RigLogic ativo
 		FaceMesh->SetForcedLOD(1);
 	}
 	if (!Voice.IsValid())
@@ -190,11 +201,6 @@ void UPatientLookAtComponent::EnsureInitialized()
 		}
 		if (Pose)
 		{
-			if (!ArmOverlayPose)
-			{
-				ArmOverlayPose = LoadObject<UAnimSequenceBase>(nullptr, TEXT("/Game/MetaHumans/Emanuel/Sitted_Ajustado.Sitted_Ajustado"));
-			}
-
 			MeshComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 			MeshComponent->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
 			UPatientAnimInstance* Instance = Cast<UPatientAnimInstance>(MeshComponent->GetAnimInstance());
@@ -613,15 +619,22 @@ void UPatientLookAtComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	FVector Target = CustomTarget;
 	if (Target.IsZero())
 	{
-		if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0))
 		{
-			Target = Camera->GetCameraLocation();
+			if (const UCameraComponent* Cam = PlayerPawn->FindComponentByClass<UCameraComponent>())
+			{
+				Target = Cam->GetComponentLocation();
+			}
+			else
+			{
+				Target = PlayerPawn->GetPawnViewLocation();
+			}
 		}
 		if (Target.IsZero())
 		{
-			if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0))
+			if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
 			{
-				Target = PlayerPawn->GetPawnViewLocation();
+				Target = Camera->GetCameraLocation();
 			}
 		}
 		if (Target.IsZero())

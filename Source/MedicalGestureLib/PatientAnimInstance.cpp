@@ -21,14 +21,14 @@ namespace
 	// Giro simples (Yaw e Pitch)
 	FQuat LookDelta(float YawDeg, float PitchDeg, const FVector& Right)
 	{
-		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg)) * FQuat(Right, FMath::DegreesToRadians(PitchDeg));
+		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg)) * FQuat(Right, -FMath::DegreesToRadians(PitchDeg));
 	}
 
 	// Giro completo 3-DOF com rolagem frontal (Head tilt natural para escuta e conversação)
 	FQuat LookDelta(float YawDeg, float PitchDeg, float RollDeg, const FVector& Forward, const FVector& Right)
 	{
 		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg))
-			* FQuat(Right, FMath::DegreesToRadians(PitchDeg))
+			* FQuat(Right, -FMath::DegreesToRadians(PitchDeg))
 			* FQuat(Forward, FMath::DegreesToRadians(RollDeg));
 	}
 }
@@ -271,7 +271,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const FVector Dir = (TargetCS - EyesCS).GetSafeNormal();
 	const float F = Dir.X;
 	const float R = Dir.Y;
-	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(-R, F));
+	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(R, F));
 	const float TargetPitch = FMath::RadiansToDegrees(FMath::Atan2(Dir.Z, FMath::Sqrt(F * F + R * R)));
 	const float WantedWeight = FMath::Abs(TargetYaw) < 110.0f ? Engagement : 0.0f;
 	Weight = FMath::FInterpTo(Weight, WantedWeight, DeltaTime, 2.5f);
