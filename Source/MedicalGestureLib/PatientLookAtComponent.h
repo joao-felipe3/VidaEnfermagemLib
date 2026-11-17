@@ -29,6 +29,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
 	TObjectPtr<UAnimSequenceBase> BasePose;
 
+	// Pose de sobreposição dos braços (ex.: Sitted_Ajustado para manter o braço na cadeira enquanto BasePose anima as pernas)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
+	TObjectPtr<UAnimSequenceBase> ArmOverlayPose;
+
 	// Distância (cm) em que o estudante "começa a interação" e o paciente passa a olhar para ele
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt", meta = (ClampMin = "0"))
 	float EngageDistance = 500.0f;

@@ -151,7 +151,13 @@ void UPatientVoiceComponent::BeginPlay() {
   USkeletalMeshComponent *FoundFace = nullptr;
   FindPatientMeshes(Owner, FoundBody, FoundFace);
 
-  PatientMesh = FoundFace;
+  if (FoundFace) {
+    PatientMesh = FoundFace;
+    FoundFace->SetDisablePostProcessBlueprint(true);
+    FoundFace->SetForcedLOD(1);
+  } else {
+    PatientMesh = FoundBody;
+  }
 
   VoiceAudio = NewObject<UAudioComponent>(Owner, TEXT("PatientVoiceAudio"));
   VoiceAudio->bAutoActivate = false;
@@ -491,6 +497,8 @@ void UPatientVoiceComponent::TickComponent(
     FindPatientMeshes(GetOwner(), FoundBody, FoundFace);
     if (FoundFace) {
       PatientMesh = FoundFace;
+      FoundFace->SetDisablePostProcessBlueprint(true);
+      FoundFace->SetForcedLOD(1);
     } else if (FoundBody) {
       PatientMesh = FoundBody;
     }

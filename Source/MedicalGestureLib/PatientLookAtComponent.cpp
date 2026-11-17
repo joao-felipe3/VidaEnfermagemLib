@@ -165,6 +165,10 @@ void UPatientLookAtComponent::EnsureInitialized()
 	if (FoundFace)
 	{
 		FaceMesh = FoundFace;
+		// Desativa PostProcessAnimBP (RigLogic) para permitir que SetMorphTarget deforme a face diretamente sem ser zerado,
+		// e força LOD 0 onde todos os 823 morph targets da cabeça existem.
+		FaceMesh->SetDisablePostProcessBlueprint(true);
+		FaceMesh->SetForcedLOD(1);
 	}
 	if (!Voice.IsValid())
 	{
@@ -186,12 +190,18 @@ void UPatientLookAtComponent::EnsureInitialized()
 		}
 		if (Pose)
 		{
+			if (!ArmOverlayPose)
+			{
+				ArmOverlayPose = LoadObject<UAnimSequenceBase>(nullptr, TEXT("/Game/MetaHumans/Emanuel/Sitted_Ajustado.Sitted_Ajustado"));
+			}
+
 			MeshComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 			MeshComponent->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
 			UPatientAnimInstance* Instance = Cast<UPatientAnimInstance>(MeshComponent->GetAnimInstance());
 			if (Instance)
 			{
 				Instance->BasePose = Pose;
+				Instance->ArmOverlayPose = ArmOverlayPose;
 				Instance->MaxHeadYaw = MaxHeadYaw;
 				Instance->MaxHeadPitch = MaxHeadPitch;
 				Instance->MaxEyeYaw = MaxEyeYaw;
@@ -200,6 +210,10 @@ void UPatientLookAtComponent::EnsureInitialized()
 				Instance->RightArmOffset = RightArmOffset;
 				Instance->RightForeArmOffset = RightForeArmOffset;
 				AnimInstance = Instance;
+
+				UE_LOG(LogTemp, Warning, TEXT("PatientLookAt: Inicializado com sucesso no Body '%s' (BasePose: %s, ArmOverlay: %s), Face: '%s'"),
+					*MeshComponent->GetName(), *Pose->GetName(), ArmOverlayPose ? *ArmOverlayPose->GetName() : TEXT("Nenhum"),
+					FaceMesh.IsValid() ? *FaceMesh->GetName() : TEXT("Nenhum"));
 			}
 		}
 	}
@@ -590,7 +604,8 @@ void UPatientLookAtComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		return;
 	}
 
-	// Sincroniza offsets de postura do braço em tempo real
+	// Sincroniza sobreposição de braço e offsets em tempo real
+	Instance->ArmOverlayPose = ArmOverlayPose;
 	Instance->RightArmOffset = RightArmOffset;
 	Instance->RightForeArmOffset = RightForeArmOffset;
 

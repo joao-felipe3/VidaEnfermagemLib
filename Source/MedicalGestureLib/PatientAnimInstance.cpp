@@ -21,14 +21,14 @@ namespace
 	// Giro simples (Yaw e Pitch)
 	FQuat LookDelta(float YawDeg, float PitchDeg, const FVector& Right)
 	{
-		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg)) * FQuat(Right, -FMath::DegreesToRadians(PitchDeg));
+		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg)) * FQuat(Right, FMath::DegreesToRadians(PitchDeg));
 	}
 
 	// Giro completo 3-DOF com rolagem frontal (Head tilt natural para escuta e conversação)
 	FQuat LookDelta(float YawDeg, float PitchDeg, float RollDeg, const FVector& Forward, const FVector& Right)
 	{
 		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg))
-			* FQuat(Right, -FMath::DegreesToRadians(PitchDeg))
+			* FQuat(Right, FMath::DegreesToRadians(PitchDeg))
 			* FQuat(Forward, FMath::DegreesToRadians(RollDeg));
 	}
 }
@@ -39,6 +39,7 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 
 	UPatientAnimInstance* Instance = CastChecked<UPatientAnimInstance>(InAnimInstance);
 	BasePose = Instance->BasePose;
+	ArmOverlayPose = Instance->ArmOverlayPose;
 	Engagement = Instance->Engagement;
 	Speech = Instance->Speech;
 	MaxHeadYaw = Instance->MaxHeadYaw;
@@ -127,6 +128,40 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	FAnimationPoseData PoseData(Output);
 	BasePose->GetAnimationPose(PoseData, FAnimExtractContext(static_cast<double>(PoseTime), false, FDeltaTimeRecord(), true));
+
+	// Se houver ArmOverlayPose (ex.: Sitted_Ajustado), sobrepõe a pose do braço direito mantendo o resto do corpo (pernas) no loop animado do BasePose
+	if (ArmOverlayPose)
+	{
+		FPoseContext ArmContext(Output);
+		FAnimationPoseData ArmPoseData(ArmContext);
+		ArmOverlayPose->GetAnimationPose(ArmPoseData, FAnimExtractContext(0.0, false, FDeltaTimeRecord(), true));
+
+		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+		for (FName BoneName : {
+			TEXT("clavicle_r"), TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"),
+			TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"),
+			TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r"),
+			TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r"),
+			TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r"),
+			TEXT("thumb_01_r"), TEXT("thumb_02_r"), TEXT("thumb_03_r"),
+			TEXT("upperarm_twist_01_r"), TEXT("upperarm_twist_02_r"),
+			TEXT("lowerarm_twist_01_r"), TEXT("lowerarm_twist_02_r"),
+			TEXT("upperarm_bck_r"), TEXT("upperarm_fwd_r"), TEXT("upperarm_in_r"), TEXT("upperarm_out_r"),
+			TEXT("lowerarm_bck_r"), TEXT("lowerarm_fwd_r"), TEXT("lowerarm_in_r"), TEXT("lowerarm_out_r")
+		})
+		{
+			const int32 BoneIdx = Bones.GetPoseBoneIndexForBoneName(BoneName);
+			if (BoneIdx != INDEX_NONE)
+			{
+				const FCompactPoseBoneIndex CompactIdx = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIdx));
+				if (CompactIdx != INDEX_NONE)
+				{
+					Output.Pose[CompactIdx] = ArmContext.Pose[CompactIdx];
+				}
+			}
+		}
+	}
+
 	ApplyLook(Output);
 	return true;
 }
@@ -236,7 +271,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const FVector Dir = (TargetCS - EyesCS).GetSafeNormal();
 	const float F = Dir.X;
 	const float R = Dir.Y;
-	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(R, F));
+	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(-R, F));
 	const float TargetPitch = FMath::RadiansToDegrees(FMath::Atan2(Dir.Z, FMath::Sqrt(F * F + R * R)));
 	const float WantedWeight = FMath::Abs(TargetYaw) < 110.0f ? Engagement : 0.0f;
 	Weight = FMath::FInterpTo(Weight, WantedWeight, DeltaTime, 2.5f);
@@ -278,9 +313,9 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	FTransform& NeckLocal = Output.Pose[Neck];
 	NeckLocal.SetRotation((NeckParentRot.Inverse() * NeckDelta * NeckParentRot * NeckLocal.GetRotation()).GetNormalized());
 
-	const FQuat NewNeckRot = NeckDelta * NeckCS.GetRotation();
+	const FQuat HeadParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Head)).GetRotation();
 	FTransform& HeadLocal = Output.Pose[Head];
-	HeadLocal.SetRotation((NewNeckRot.Inverse() * HeadDelta * NewNeckRot * HeadLocal.GetRotation()).GetNormalized());
+	HeadLocal.SetRotation((HeadParentRot.Inverse() * HeadDelta * HeadParentRot * HeadLocal.GetRotation()).GetNormalized());
 
 	if (bHasEyes)
 	{

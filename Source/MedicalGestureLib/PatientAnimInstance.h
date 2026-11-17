@@ -29,6 +29,7 @@ private:
 
 	// Copiado do UPatientAnimInstance a cada quadro
 	TObjectPtr<UAnimSequenceBase> BasePose = nullptr;
+	TObjectPtr<UAnimSequenceBase> ArmOverlayPose = nullptr;
 	FVector TargetCS = FVector::ZeroVector;
 	float Engagement = 0.0f;
 	float Speech = 0.0f;
@@ -63,6 +64,10 @@ public:
 	// Animação que define a pose do corpo (fica em loop)
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequenceBase> BasePose;
+
+	// Pose de sobreposição dos braços (ex.: Sitted_Ajustado para manter o braço na cadeira enquanto BasePose anima as pernas)
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> ArmOverlayPose;
 
 	// Ponto que o paciente olha, em coordenadas do mundo
 	FVector LookTargetWorld = FVector::ZeroVector;
