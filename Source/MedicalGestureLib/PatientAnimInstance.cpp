@@ -21,14 +21,14 @@ namespace
 	// Giro simples (Yaw e Pitch)
 	FQuat LookDelta(float YawDeg, float PitchDeg, const FVector& Right)
 	{
-		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg)) * FQuat(Right, FMath::DegreesToRadians(PitchDeg));
+		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg)) * FQuat(Right, -FMath::DegreesToRadians(PitchDeg));
 	}
 
 	// Giro completo 3-DOF com rolagem frontal (Head tilt natural para escuta e conversação)
 	FQuat LookDelta(float YawDeg, float PitchDeg, float RollDeg, const FVector& Forward, const FVector& Right)
 	{
 		return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDeg))
-			* FQuat(Right, FMath::DegreesToRadians(PitchDeg))
+			* FQuat(Right, -FMath::DegreesToRadians(PitchDeg))
 			* FQuat(Forward, FMath::DegreesToRadians(RollDeg));
 	}
 }
@@ -46,6 +46,8 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	MaxEyeYaw = Instance->MaxEyeYaw;
 	MaxEyePitch = Instance->MaxEyePitch;
 	HeadSpeed = Instance->HeadSpeed;
+	RightArmOffset = Instance->RightArmOffset;
+	RightForeArmOffset = Instance->RightForeArmOffset;
 	if (const USkeletalMeshComponent* Mesh = Instance->GetSkelMeshComponent())
 	{
 		TargetCS = Mesh->GetComponentTransform().InverseTransformPosition(Instance->LookTargetWorld);
@@ -166,30 +168,15 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const FTransform NeckCS = CSPose.GetComponentSpaceTransform(Neck);
 	const FQuat NeckParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Neck)).GetRotation();
 
-	// Frente do rosto tirada da própria pose: da cabeça para o meio dos olhos, no plano horizontal
-	FVector Forward = FVector::ZeroVector;
-	FVector EyesCS = FVector::ZeroVector;
+	// Frente do rosto e eixos de rotação em Component Space
+	// Em Component Space, personagens Unreal/MetaHuman estão voltados para +X (ForwardVector), +Y é direita, +Z é cima
+	const FVector Forward = FVector::ForwardVector;
+	const FVector Right = FVector::RightVector;
+	FVector EyesCS = HeadCS.GetLocation() + FVector(12.0f, 0.0f, 6.0f);
 	if (bHasEyes)
 	{
 		EyesCS = (CSPose.GetComponentSpaceTransform(LeftEye).GetLocation() + CSPose.GetComponentSpaceTransform(RightEye).GetLocation()) * 0.5f;
-		Forward = FVector(EyesCS - HeadCS.GetLocation()).GetSafeNormal2D();
 	}
-	else
-	{
-		// Para skeletons MetaHuman onde os olhos ficam na malha Face separada:
-		// O vetor frontal da cabeça em Component Space é a direção X da rotação do osso head
-		Forward = FVector(HeadCS.GetRotation().GetAxisX()).GetSafeNormal2D();
-		if (Forward.IsNearlyZero())
-		{
-			Forward = FVector::ForwardVector;
-		}
-		EyesCS = HeadCS.GetLocation() + Forward * 8.0f + FVector::UpVector * 4.0f;
-	}
-	if (Forward.IsNearlyZero())
-	{
-		return;
-	}
-	const FVector Right = FVector::CrossProduct(Forward, FVector::UpVector);
 
 	// 1. RESPIRAÇÃO TORÁCICA E CLAVICULAR (~0.23 Hz, ~14 rpm com suspiros periódicos)
 	const float BreathPhase = LifeTime * 1.45f;
@@ -245,11 +232,11 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 		RightShoulderLocal.AddToTranslation(RightShoulderParentRot.Inverse().RotateVector(FVector(0.0f, 0.0f, ShoulderLiftZ)));
 	}
 
-	// Ângulos até o alvo; atrás do paciente ele desiste de olhar
+	// Ângulos até o alvo em Component Space; atrás do paciente ele desiste de olhar
 	const FVector Dir = (TargetCS - EyesCS).GetSafeNormal();
-	const float F = FVector::DotProduct(Dir, Forward);
-	const float R = FVector::DotProduct(Dir, Right);
-	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(-R, F));
+	const float F = Dir.X;
+	const float R = Dir.Y;
+	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(R, F));
 	const float TargetPitch = FMath::RadiansToDegrees(FMath::Atan2(Dir.Z, FMath::Sqrt(F * F + R * R)));
 	const float WantedWeight = FMath::Abs(TargetYaw) < 110.0f ? Engagement : 0.0f;
 	Weight = FMath::FInterpTo(Weight, WantedWeight, DeltaTime, 2.5f);
@@ -304,5 +291,22 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 			FTransform& EyeLocal = Output.Pose[Eye];
 			EyeLocal.SetRotation((NewHeadRot.Inverse() * EyeDelta * NewHeadRot * EyeLocal.GetRotation()).GetNormalized());
 		}
+	}
+
+	// Ajuste procedural de postura do braço direito para evitar colisão com a cadeira de coleta
+	const FCompactPoseBoneIndex RightUpperArm = FindBone({ TEXT("RightArm"), TEXT("upperarm_r") });
+	const FCompactPoseBoneIndex RightLowerArm = FindBone({ TEXT("RightForeArm"), TEXT("lowerarm_r") });
+
+	if (RightUpperArm != INDEX_NONE && !RightArmOffset.IsZero())
+	{
+		FTransform& ArmLocal = Output.Pose[RightUpperArm];
+		const FQuat OffsetQuat = RightArmOffset.Quaternion();
+		ArmLocal.SetRotation((ArmLocal.GetRotation() * OffsetQuat).GetNormalized());
+	}
+	if (RightLowerArm != INDEX_NONE && !RightForeArmOffset.IsZero())
+	{
+		FTransform& ForeArmLocal = Output.Pose[RightLowerArm];
+		const FQuat OffsetQuat = RightForeArmOffset.Quaternion();
+		ForeArmLocal.SetRotation((ForeArmLocal.GetRotation() * OffsetQuat).GetNormalized());
 	}
 }

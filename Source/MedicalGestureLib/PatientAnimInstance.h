@@ -37,6 +37,8 @@ private:
 	float MaxEyeYaw = 25.0f;
 	float MaxEyePitch = 15.0f;
 	float HeadSpeed = 3.5f;
+	FRotator RightArmOffset = FRotator::ZeroRotator;
+	FRotator RightForeArmOffset = FRotator::ZeroRotator;
 
 	// Estado
 	float PoseTime = 0.0f;
@@ -76,6 +78,13 @@ public:
 	float MaxEyeYaw = 25.0f;
 	float MaxEyePitch = 15.0f;
 	float HeadSpeed = 3.5f;
+
+	// Offset procedural do braço direito para evitar colisão com a cadeira de coleta
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator RightArmOffset = FRotator(0.0f, -12.0f, 8.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator RightForeArmOffset = FRotator(0.0f, -8.0f, 0.0f);
 
 	// Rotação calculada dos olhos (graus) para direcionar os morph targets no UPatientLookAtComponent
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "LookAt")

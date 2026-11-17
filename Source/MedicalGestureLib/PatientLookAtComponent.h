@@ -31,7 +31,14 @@ public:
 
 	// Distância (cm) em que o estudante "começa a interação" e o paciente passa a olhar para ele
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt", meta = (ClampMin = "0"))
-	float EngageDistance = 250.0f;
+	float EngageDistance = 500.0f;
+
+	// Offset procedural do braço direito para evitar colisão com a cadeira de coleta
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator RightArmOffset = FRotator(0.0f, -12.0f, 8.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator RightForeArmOffset = FRotator(0.0f, -8.0f, 0.0f);
 
 	// Olhar para o estudante sempre que o paciente estiver falando, mesmo de longe
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
@@ -146,6 +153,7 @@ protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	void EnsureInitialized();
 	void UpdateFace(float DeltaTime, bool bSpeaking, float Speech);
 
 	TWeakObjectPtr<USkeletalMeshComponent> Mesh;
