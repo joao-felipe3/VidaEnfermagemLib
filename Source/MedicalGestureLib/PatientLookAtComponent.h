@@ -52,17 +52,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
 	bool bLookWhileSpeaking = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "80"))
-	float MaxHeadYaw = 55.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "85"))
+	float MaxHeadYaw = 65.0f;
+
+	// Limite máximo de inclinação vertical da cabeça para cima (essencial para paciente sentado olhar para o enfermeiro em pé em VR)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "85"))
+	float MaxHeadPitch = 65.0f;
+
+	// Limite máximo de inclinação vertical da cabeça para baixo (olhar para o colo / mãos)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "60"))
+	float MaxHeadPitchDown = 35.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "45"))
-	float MaxHeadPitch = 20.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "35"))
 	float MaxEyeYaw = 25.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "25"))
-	float MaxEyePitch = 15.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "40"))
+	float MaxEyePitch = 25.0f;
 
 	// Rapidez com que a cabeça vira (maior = mais rápido)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt", meta = (ClampMin = "0.5"))

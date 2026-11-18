@@ -31,6 +31,7 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	Speech = Instance->Speech;
 	MaxHeadYaw = Instance->MaxHeadYaw;
 	MaxHeadPitch = Instance->MaxHeadPitch;
+	MaxHeadPitchDown = Instance->MaxHeadPitchDown;
 	MaxEyeYaw = Instance->MaxEyeYaw;
 	MaxEyePitch = Instance->MaxEyePitch;
 	HeadSpeed = Instance->HeadSpeed;
@@ -712,13 +713,15 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 
 	const FCompactPoseBoneIndex Spine1 = FindBone({ TEXT("Spine1"), TEXT("spine_02"), TEXT("spine_01") });
 	const FCompactPoseBoneIndex Spine2 = FindBone({ TEXT("Spine2"), TEXT("spine_04"), TEXT("spine_03") });
-	const FCompactPoseBoneIndex Neck = FindBone({ TEXT("Neck"), TEXT("neck_01"), TEXT("neck_02") });
-	const FCompactPoseBoneIndex Head = FindBone({ TEXT("Head"), TEXT("head") });
+	const FCompactPoseBoneIndex Neck1 = FindBone({ TEXT("neck_01"), TEXT("Neck") });
+	const FCompactPoseBoneIndex Neck2 = FindBone({ TEXT("neck_02") });
+	const FCompactPoseBoneIndex Head = FindBone({ TEXT("head"), TEXT("Head") });
 	const FCompactPoseBoneIndex LeftEye = FindBone({ TEXT("LeftEye"), TEXT("FACIAL_L_Eye"), TEXT("eye_l") });
 	const FCompactPoseBoneIndex RightEye = FindBone({ TEXT("RightEye"), TEXT("FACIAL_R_Eye"), TEXT("eye_r") });
 	const FCompactPoseBoneIndex LeftShoulder = FindBone({ TEXT("LeftShoulder"), TEXT("clavicle_l") });
 	const FCompactPoseBoneIndex RightShoulder = FindBone({ TEXT("RightShoulder"), TEXT("clavicle_r") });
-	if (Neck == INDEX_NONE || Head == INDEX_NONE)
+	const FCompactPoseBoneIndex PrimaryNeck = Neck1 != INDEX_NONE ? Neck1 : Neck2;
+	if (PrimaryNeck == INDEX_NONE || Head == INDEX_NONE)
 	{
 		return;
 	}
@@ -728,8 +731,8 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	CSPose.InitPose(Output.Pose);
 
 	const FTransform HeadCS = CSPose.GetComponentSpaceTransform(Head);
-	const FTransform NeckCS = CSPose.GetComponentSpaceTransform(Neck);
-	const FQuat NeckParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Neck)).GetRotation();
+	const FTransform NeckCS = CSPose.GetComponentSpaceTransform(PrimaryNeck);
+	const FQuat NeckParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(PrimaryNeck)).GetRotation();
 
 	FVector EyesCS = HeadCS.GetLocation() + HeadCS.GetRotation().RotateVector(FVector(10.0f, 0.0f, 4.0f));
 	if (bHasEyes)
@@ -801,7 +804,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float FullTargetPitch = FMath::UnwindDegrees(AimRot.Pitch);
 
 	const float TargetHeadYaw = FMath::Clamp(FullTargetYaw, -MaxHeadYaw, MaxHeadYaw);
-	const float TargetHeadPitch = FMath::Clamp(FullTargetPitch, -MaxHeadPitch, MaxHeadPitch);
+	const float TargetHeadPitch = FMath::Clamp(FullTargetPitch, -MaxHeadPitchDown, MaxHeadPitch);
 
 	const float DotForward = FVector::DotProduct(HeadForward, Dir);
 	const float WantedWeight = (DotForward > -0.2f && FMath::Abs(FullTargetYaw) < 110.0f) ? Engagement : 0.0f;
@@ -843,20 +846,43 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	EyeYaw = FMath::FInterpTo(EyeYaw, WantedEyeYaw, DeltaTime, 35.0f);
 	EyePitch = FMath::FInterpTo(EyePitch, WantedEyePitch, DeltaTime, 35.0f);
 
-	// 35% do giro no pescoço e 65% na cabeça, em rotação nativa de Component Space (FRotator(Pitch, Yaw, Roll).Quaternion())
-	const FQuat NeckDelta = FRotator(TotalPitch * 0.35f, TotalYaw * 0.35f, TotalRoll * 0.35f).Quaternion();
-	const FQuat HeadDelta = FRotator(TotalPitch * 0.65f, TotalYaw * 0.65f, TotalRoll * 0.65f).Quaternion();
+	if (Neck1 != INDEX_NONE && Neck2 != INDEX_NONE)
+	{
+		// MetaHuman com neck_01 e neck_02: distribui a curvatura cervical anatômica (20% neck_01, 20% neck_02, 60% head)
+		const FQuat Neck1Delta = FRotator(TotalPitch * 0.20f, TotalYaw * 0.20f, TotalRoll * 0.20f).Quaternion();
+		const FQuat Neck2Delta = FRotator(TotalPitch * 0.20f, TotalYaw * 0.20f, TotalRoll * 0.20f).Quaternion();
+		const FQuat HeadDelta = FRotator(TotalPitch * 0.60f, TotalYaw * 0.60f, TotalRoll * 0.60f).Quaternion();
 
-	FTransform& NeckLocal = Output.Pose[Neck];
-	NeckLocal.SetRotation((NeckParentRot.Inverse() * NeckDelta * NeckParentRot * NeckLocal.GetRotation()).GetNormalized());
+		const FQuat Neck1ParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Neck1)).GetRotation();
+		FTransform& Neck1Local = Output.Pose[Neck1];
+		Neck1Local.SetRotation((Neck1ParentRot.Inverse() * Neck1Delta * Neck1ParentRot * Neck1Local.GetRotation()).GetNormalized());
 
-	const FQuat HeadParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Head)).GetRotation();
-	FTransform& HeadLocal = Output.Pose[Head];
-	HeadLocal.SetRotation((HeadParentRot.Inverse() * HeadDelta * HeadParentRot * HeadLocal.GetRotation()).GetNormalized());
+		const FQuat Neck2ParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Neck2)).GetRotation();
+		FTransform& Neck2Local = Output.Pose[Neck2];
+		Neck2Local.SetRotation((Neck2ParentRot.Inverse() * Neck2Delta * Neck2ParentRot * Neck2Local.GetRotation()).GetNormalized());
+
+		const FQuat HeadParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Head)).GetRotation();
+		FTransform& HeadLocal = Output.Pose[Head];
+		HeadLocal.SetRotation((HeadParentRot.Inverse() * HeadDelta * HeadParentRot * HeadLocal.GetRotation()).GetNormalized());
+	}
+	else if (PrimaryNeck != INDEX_NONE)
+	{
+		// Malha com único osso de pescoço (ex.: Remy / Mixamo): 35% pescoço e 65% cabeça
+		const FQuat NeckDelta = FRotator(TotalPitch * 0.35f, TotalYaw * 0.35f, TotalRoll * 0.35f).Quaternion();
+		const FQuat HeadDelta = FRotator(TotalPitch * 0.65f, TotalYaw * 0.65f, TotalRoll * 0.65f).Quaternion();
+
+		FTransform& NeckLocal = Output.Pose[PrimaryNeck];
+		NeckLocal.SetRotation((NeckParentRot.Inverse() * NeckDelta * NeckParentRot * NeckLocal.GetRotation()).GetNormalized());
+
+		const FQuat HeadParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Head)).GetRotation();
+		FTransform& HeadLocal = Output.Pose[Head];
+		HeadLocal.SetRotation((HeadParentRot.Inverse() * HeadDelta * HeadParentRot * HeadLocal.GetRotation()).GetNormalized());
+	}
 
 	if (bHasEyes)
 	{
-		const FQuat NewHeadRot = HeadDelta * NeckDelta * HeadCS.GetRotation();
+		const FQuat CombinedDelta = FRotator(TotalPitch, TotalYaw, TotalRoll).Quaternion();
+		const FQuat NewHeadRot = CombinedDelta * HeadCS.GetRotation();
 		const FQuat EyeDelta = FRotator(EyePitch, EyeYaw, 0.0f).Quaternion();
 		for (const FCompactPoseBoneIndex Eye : { LeftEye, RightEye })
 		{

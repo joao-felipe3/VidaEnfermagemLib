@@ -219,6 +219,7 @@ void UPatientLookAtComponent::EnsureInitialized() {
         Instance->ArmOverlayPose = ArmOverlayPose;
         Instance->MaxHeadYaw = MaxHeadYaw;
         Instance->MaxHeadPitch = MaxHeadPitch;
+        Instance->MaxHeadPitchDown = MaxHeadPitchDown;
         Instance->MaxEyeYaw = MaxEyeYaw;
         Instance->MaxEyePitch = MaxEyePitch;
         Instance->HeadSpeed = HeadSpeed;
@@ -804,27 +805,38 @@ void UPatientLookAtComponent::TickComponent(
     FaceAnimInstance->EyePitch = Instance->EyePitch;
   }
 
-  // Sincroniza sobreposição de braço e offsets em tempo real
+  // Sincroniza sobreposição de braço, limites e offsets em tempo real
   Instance->ArmOverlayPose = ArmOverlayPose;
   Instance->RightArmOffset = RightArmOffset;
   Instance->RightForeArmOffset = RightForeArmOffset;
+  Instance->MaxHeadYaw = MaxHeadYaw;
+  Instance->MaxHeadPitch = MaxHeadPitch;
+  Instance->MaxHeadPitchDown = MaxHeadPitchDown;
+  Instance->MaxEyeYaw = MaxEyeYaw;
+  Instance->MaxEyePitch = MaxEyePitch;
+  Instance->HeadSpeed = HeadSpeed;
+
+  if (FaceAnimInstance.IsValid()) {
+    FaceAnimInstance->MaxEyeYaw = MaxEyeYaw;
+    FaceAnimInstance->MaxEyePitch = MaxEyePitch;
+  }
 
   // Olha para a câmera do jogador (o headset em VR), ou para um alvo definido
   // por Blueprint
   FVector Target = CustomTarget;
   if (Target.IsZero()) {
-    if (const APawn *PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0)) {
-      if (const UCameraComponent *Cam =
-              PlayerPawn->FindComponentByClass<UCameraComponent>()) {
-        Target = Cam->GetComponentLocation();
-      } else {
-        Target = PlayerPawn->GetPawnViewLocation();
-      }
+    if (const APlayerCameraManager *Camera =
+            UGameplayStatics::GetPlayerCameraManager(this, 0)) {
+      Target = Camera->GetCameraLocation();
     }
     if (Target.IsZero()) {
-      if (const APlayerCameraManager *Camera =
-              UGameplayStatics::GetPlayerCameraManager(this, 0)) {
-        Target = Camera->GetCameraLocation();
+      if (const APawn *PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0)) {
+        if (const UCameraComponent *Cam =
+                PlayerPawn->FindComponentByClass<UCameraComponent>()) {
+          Target = Cam->GetComponentLocation();
+        } else {
+          Target = PlayerPawn->GetPawnViewLocation();
+        }
       }
     }
     if (Target.IsZero()) {
@@ -832,7 +844,7 @@ void UPatientLookAtComponent::TickComponent(
     }
   }
 
-  // Ajuste fino do ponto de foco (ex.: altura dos olhos)
+  // Ajuste fino do ponto de foco (ex.: altura dos olhos em Z)
   Target += TargetOffset;
 
   const USkeletalMeshComponent *HeadComp =
