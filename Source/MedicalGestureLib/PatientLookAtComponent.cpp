@@ -183,6 +183,11 @@ void UPatientLookAtComponent::EnsureInitialized()
 		// Força LOD 0 para renderizar expressões faciais completas em alta fidelidade com RigLogic ativo
 		FaceMesh->SetForcedLOD(1);
 
+		if (Mesh.IsValid())
+		{
+			FaceMesh->AddTickPrerequisiteComponent(Mesh.Get());
+		}
+
 		// Configura UPatientAnimInstance no FaceMesh para alimentar diretamente o RigLogic (Face_PostProcess_AnimBP)
 		if (!FaceAnimInstance.IsValid() || FaceAnimInstance->GetSkelMeshComponent() != FaceMesh.Get())
 		{
@@ -192,10 +197,15 @@ void UPatientLookAtComponent::EnsureInitialized()
 			if (FaceAnimInstance.IsValid())
 			{
 				FaceAnimInstance->bIsFaceInstance = true;
+				FaceAnimInstance->SourceMesh = Mesh.Get();
 				FaceAnimInstance->MaxEyeYaw = MaxEyeYaw;
 				FaceAnimInstance->MaxEyePitch = MaxEyePitch;
 			}
 		}
+	}
+	if (FaceAnimInstance.IsValid() && Mesh.IsValid())
+	{
+		FaceAnimInstance->SourceMesh = Mesh.Get();
 	}
 	if (!Voice.IsValid())
 	{
@@ -700,6 +710,7 @@ void UPatientLookAtComponent::TickComponent(float DeltaTime, ELevelTick TickType
 
 	if (FaceAnimInstance.IsValid())
 	{
+		FaceAnimInstance->SourceMesh = MeshComponent;
 		FaceAnimInstance->EyeYaw = Instance->EyeYaw;
 		FaceAnimInstance->EyePitch = Instance->EyePitch;
 	}

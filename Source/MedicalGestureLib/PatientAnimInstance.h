@@ -57,6 +57,14 @@ private:
 	float ChinRaise = 0.0f;
 	bool bIsFaceInstance = false;
 
+	// Cópia de pose de ossos do corpo quando executando na malha Face
+	TWeakObjectPtr<const USkeletalMeshComponent> SourceMesh = nullptr;
+	TArray<FTransform> SourceMeshTransformArray;
+	TMap<int32, int32> BoneMapToSource;
+	bool bBoneMapInitialized = false;
+	TWeakObjectPtr<const USkeletalMesh> CurrentlyUsedSourceMesh = nullptr;
+	TWeakObjectPtr<const USkeletalMesh> CurrentlyUsedTargetMesh = nullptr;
+
 	// Estado
 	float PoseTime = 0.0f;
 	float LifeTime = 0.0f;
@@ -109,6 +117,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
 	bool bIsFaceInstance = false;
+
+	// Componente de malha fonte (Body) para cópia de pose quando bIsFaceInstance = true
+	UPROPERTY(Transient)
+	TWeakObjectPtr<const USkeletalMeshComponent> SourceMesh;
 
 	// Curvas faciais controladas pelo PatientLookAtComponent e PatientVoiceComponent
 	UPROPERTY(Transient)

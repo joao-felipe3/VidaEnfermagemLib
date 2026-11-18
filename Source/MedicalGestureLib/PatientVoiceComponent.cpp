@@ -92,12 +92,13 @@ void FindPatientMeshes(AActor *Owner, USkeletalMeshComponent *&OutBodyMesh,
 }
 
 void SetFaceValue(USkeletalMeshComponent *InMesh,
-                   std::initializer_list<FName> Names, float Value) {
+                  std::initializer_list<FName> Names, float Value) {
   if (!InMesh) {
     return;
   }
 
-  // 1. MetaHuman Animation Curves (LOD 0, 1, 2, 3 - RigLogic) no AnimInstance principal
+  // 1. MetaHuman Animation Curves (LOD 0, 1, 2, 3 - RigLogic) no AnimInstance
+  // principal
   if (UAnimInstance *AnimInst = InMesh->GetAnimInstance()) {
     for (const FName &Name : Names) {
       if (!Name.IsNone()) {
@@ -107,7 +108,8 @@ void SetFaceValue(USkeletalMeshComponent *InMesh,
     }
   }
 
-  // 1b. MetaHuman Animation Curves no PostProcess AnimInstance (onde o RigLogic avalia)
+  // 1b. MetaHuman Animation Curves no PostProcess AnimInstance (onde o RigLogic
+  // avalia)
   if (UAnimInstance *PostInst = InMesh->GetPostProcessInstance()) {
     for (const FName &Name : Names) {
       if (!Name.IsNone()) {
@@ -520,10 +522,19 @@ void UPatientVoiceComponent::TickComponent(
       UpdateVisemeTarget();
     } else {
       // Articulação procedural orgânica enquanto o áudio estiver tocando
-      const float Loudness = FMath::Clamp(Envelope * EnvelopeGain * JawScale, 0.0f, 1.0f) * MouthIntensity;
-      const float ProceduralJaw = (0.35f + 0.30f * FMath::Sin(SpeechTime * 14.0f) * FMath::Sin(SpeechTime * 7.5f)) * MouthIntensity;
-      TargetMouth[Jaw] = FMath::Max(Loudness, FMath::Clamp(ProceduralJaw, 0.15f * MouthIntensity, 0.75f * MouthIntensity));
-      TargetMouth[Wide] = 0.20f * MouthIntensity + 0.15f * MouthIntensity * FMath::Cos(SpeechTime * 10.0f);
+      const float Loudness =
+          FMath::Clamp(Envelope * EnvelopeGain * JawScale, 0.0f, 1.0f) *
+          MouthIntensity;
+      const float ProceduralJaw =
+          (0.35f + 0.30f * FMath::Sin(SpeechTime * 14.0f) *
+                       FMath::Sin(SpeechTime * 7.5f)) *
+          MouthIntensity;
+      TargetMouth[Jaw] = FMath::Max(
+          Loudness, FMath::Clamp(ProceduralJaw, 0.15f * MouthIntensity,
+                                 0.75f * MouthIntensity));
+      TargetMouth[Wide] =
+          0.20f * MouthIntensity +
+          0.15f * MouthIntensity * FMath::Cos(SpeechTime * 10.0f);
       TargetMouth[UpperUp] = 0.15f * TargetMouth[Jaw];
     }
   }
@@ -554,8 +565,10 @@ void UPatientVoiceComponent::ApplyMorphs() {
     return;
   }
 
-  // Se o paciente tiver UPatientAnimInstance ativo (MetaHuman Emanuel), sincroniza as curvas na avaliação
-  if (UPatientAnimInstance* FaceInst = Cast<UPatientAnimInstance>(Mesh->GetAnimInstance())) {
+  // Se o paciente tiver UPatientAnimInstance ativo (MetaHuman Emanuel),
+  // sincroniza as curvas na avaliação
+  if (UPatientAnimInstance *FaceInst =
+          Cast<UPatientAnimInstance>(Mesh->GetAnimInstance())) {
     FaceInst->JawOpen = CurrentMouth[Jaw];
     FaceInst->MouthPucker = CurrentMouth[Pucker];
     FaceInst->MouthWide = CurrentMouth[Wide];
@@ -576,12 +589,10 @@ void UPatientVoiceComponent::ApplyMorphs() {
   SetFaceValue(
       Mesh,
       {MouthPuckerMorph, TEXT("mouthFunnelUL"), TEXT("mouthFunnelUR"),
-       TEXT("mouthFunnelDL"), TEXT("mouthFunnelDR"),
-       TEXT("mouthPucker_L"), TEXT("mouthPucker_R"),
-       TEXT("MouthFunnel"), TEXT("MouthPucker"),
-       TEXT("CTRL_expressions_mouthFunnel"),
-       TEXT("CTRL_L_mouth_funnelU"), TEXT("CTRL_R_mouth_funnelU"),
-       TEXT("head_lod0_mesh__mouth_funnel_UL"),
+       TEXT("mouthFunnelDL"), TEXT("mouthFunnelDR"), TEXT("mouthPucker_L"),
+       TEXT("mouthPucker_R"), TEXT("MouthFunnel"), TEXT("MouthPucker"),
+       TEXT("CTRL_expressions_mouthFunnel"), TEXT("CTRL_L_mouth_funnelU"),
+       TEXT("CTRL_R_mouth_funnelU"), TEXT("head_lod0_mesh__mouth_funnel_UL"),
        TEXT("head_lod0_mesh__mouth_funnel_UR"),
        TEXT("head_lod0_mesh__mouth_funnel_DL"),
        TEXT("head_lod0_mesh__mouth_funnel_DR")},
@@ -589,62 +600,67 @@ void UPatientVoiceComponent::ApplyMorphs() {
 
   // 3. Wide (vogais abertas / sorriso fonético)
   const float WideVal = CurrentMouth[Wide];
-  SetFaceValue(
-      Mesh,
-      {MouthWideMorph, TEXT("mouthStretchL"), TEXT("mouthStretchR"),
-       TEXT("mouthCornerPullL"), TEXT("mouthCornerPullR"),
-       TEXT("mouth_cornerPull_left"), TEXT("mouth_cornerPull_right"),
-       TEXT("head_wm3_smile_L"), TEXT("head_wm3_smile_R"),
-       TEXT("MouthStretchLeft"), TEXT("MouthStretchRight"),
-       TEXT("MouthSmileLeft"), TEXT("MouthSmileRight"),
-       TEXT("CTRL_expressions_mouthSmileL"),
-       TEXT("CTRL_expressions_mouthSmileR"),
-       TEXT("CTRL_expressions_mouthCornerPullL"),
-       TEXT("CTRL_expressions_mouthCornerPullR"),
-       TEXT("CTRL_expressions_mouthStretchL"),
-       TEXT("CTRL_expressions_mouthStretchR"),
-       TEXT("CTRL_L_mouth_cornerPull"), TEXT("CTRL_R_mouth_cornerPull"),
-       TEXT("head_lod0_mesh__mouth_cornerPull_left"),
-       TEXT("head_lod0_mesh__mouth_cornerPull_right")},
-      WideVal);
+  SetFaceValue(Mesh,
+               {MouthWideMorph,
+                TEXT("mouthStretchL"),
+                TEXT("mouthStretchR"),
+                TEXT("mouthCornerPullL"),
+                TEXT("mouthCornerPullR"),
+                TEXT("mouth_cornerPull_left"),
+                TEXT("mouth_cornerPull_right"),
+                TEXT("head_wm3_smile_L"),
+                TEXT("head_wm3_smile_R"),
+                TEXT("MouthStretchLeft"),
+                TEXT("MouthStretchRight"),
+                TEXT("MouthSmileLeft"),
+                TEXT("MouthSmileRight"),
+                TEXT("CTRL_expressions_mouthSmileL"),
+                TEXT("CTRL_expressions_mouthSmileR"),
+                TEXT("CTRL_expressions_mouthCornerPullL"),
+                TEXT("CTRL_expressions_mouthCornerPullR"),
+                TEXT("CTRL_expressions_mouthStretchL"),
+                TEXT("CTRL_expressions_mouthStretchR"),
+                TEXT("CTRL_L_mouth_cornerPull"),
+                TEXT("CTRL_R_mouth_cornerPull"),
+                TEXT("head_lod0_mesh__mouth_cornerPull_left"),
+                TEXT("head_lod0_mesh__mouth_cornerPull_right")},
+               WideVal);
 
   // 4. LowerLipIn / Bite (consoantes F e V)
   const float LipInVal = CurrentMouth[LipIn];
-  SetFaceValue(
-      Mesh,
-      {LowerLipInMorph, TEXT("mouthLowerLipBiteL"), TEXT("mouthLowerLipBiteR"),
-       TEXT("MouthRollLower"),
-       TEXT("CTRL_L_mouth_lipBiteD"), TEXT("CTRL_R_mouth_lipBiteD"),
-       TEXT("head_lod0_mesh__mouth_lowerLipBite_L"),
-       TEXT("head_lod0_mesh__mouth_lowerLipBite_R")},
-      LipInVal);
+  SetFaceValue(Mesh,
+               {LowerLipInMorph, TEXT("mouthLowerLipBiteL"),
+                TEXT("mouthLowerLipBiteR"), TEXT("MouthRollLower"),
+                TEXT("CTRL_L_mouth_lipBiteD"), TEXT("CTRL_R_mouth_lipBiteD"),
+                TEXT("head_lod0_mesh__mouth_lowerLipBite_L"),
+                TEXT("head_lod0_mesh__mouth_lowerLipBite_R")},
+               LipInVal);
 
   // 5. LipsPress (consoantes bilabiais B, M, P)
   const float PressVal = CurrentMouth[Press];
-  SetFaceValue(Mesh,
-               {LipsPressMorph, TEXT("mouthLipsPurseUL"), TEXT("mouthLipsPurseUR"),
-                TEXT("mouthLipsPurseDL"), TEXT("mouthLipsPurseDR"),
-                TEXT("MouthPressLeft"), TEXT("MouthPressRight"),
-                TEXT("MouthClose"),
-                TEXT("CTRL_expressions_mouthLipsTogetherUL"),
-                TEXT("CTRL_expressions_mouthLipsTogetherUR"),
-                TEXT("CTRL_expressions_mouthLipsTogetherDL"),
-                TEXT("CTRL_expressions_mouthLipsTogetherDR"),
-                TEXT("CTRL_L_mouth_lipsPressU"),
-                TEXT("CTRL_R_mouth_lipsPressU"),
-                TEXT("head_lod0_mesh__mouth_lipsPurse_UL"),
-                TEXT("head_lod0_mesh__mouth_lipsPurse_UR"),
-                TEXT("head_lod0_mesh__mouth_lipsPurse_DL"),
-                TEXT("head_lod0_mesh__mouth_lipsPurse_DR")},
-               PressVal);
+  SetFaceValue(
+      Mesh,
+      {LipsPressMorph, TEXT("mouthLipsPurseUL"), TEXT("mouthLipsPurseUR"),
+       TEXT("mouthLipsPurseDL"), TEXT("mouthLipsPurseDR"),
+       TEXT("MouthPressLeft"), TEXT("MouthPressRight"), TEXT("MouthClose"),
+       TEXT("CTRL_expressions_mouthLipsTogetherUL"),
+       TEXT("CTRL_expressions_mouthLipsTogetherUR"),
+       TEXT("CTRL_expressions_mouthLipsTogetherDL"),
+       TEXT("CTRL_expressions_mouthLipsTogetherDR"),
+       TEXT("CTRL_L_mouth_lipsPressU"), TEXT("CTRL_R_mouth_lipsPressU"),
+       TEXT("head_lod0_mesh__mouth_lipsPurse_UL"),
+       TEXT("head_lod0_mesh__mouth_lipsPurse_UR"),
+       TEXT("head_lod0_mesh__mouth_lipsPurse_DL"),
+       TEXT("head_lod0_mesh__mouth_lipsPurse_DR")},
+      PressVal);
 
   // 6. UpperLipUp
   const float UpperUpVal = CurrentMouth[UpperUp];
   SetFaceValue(
       Mesh,
-      {UpperLipUpMorph, TEXT("mouthUpperLipRaiseL"), TEXT("mouthUpperLipRaiseR"),
-       TEXT("MouthUpperUpLeft"), TEXT("MouthUpperUpRight"),
-       TEXT("CTRL_expressions_mouthUpperLipRaiseL"),
+      {UpperLipUpMorph, TEXT("mouthUpperLipRaiseL"),
+       TEXT("mouthUpperLipRaiseR"), TEXT("MouthUpperUpLeft"),
+       TEXT("MouthUpperUpRight"), TEXT("CTRL_expressions_mouthUpperLipRaiseL"),
        TEXT("CTRL_expressions_mouthUpperLipRaiseR"),
        TEXT("CTRL_L_mouth_upperLipRaise"), TEXT("CTRL_R_mouth_upperLipRaise"),
        TEXT("head_lod0_mesh__mouth_upperLipRaise_left"),

@@ -6,6 +6,7 @@
 #include "Animation/AnimationPoseData.h"
 #include "BonePose.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 
 namespace
 {
@@ -51,6 +52,38 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	NoseWrinkle = Instance->NoseWrinkle;
 	ChinRaise = Instance->ChinRaise;
 	bIsFaceInstance = Instance->bIsFaceInstance;
+
+	// Quando executando na malha Face (MetaHuman), copia a pose e mapa de ossos da malha do corpo (Body)
+	SourceMesh = Instance->SourceMesh;
+	if (bIsFaceInstance && SourceMesh.IsValid())
+	{
+		const USkeletalMeshComponent* SrcMesh = SourceMesh.Get();
+		const USkeletalMeshComponent* TargetComp = Instance->GetSkelMeshComponent();
+		if (SrcMesh && TargetComp)
+		{
+			SourceMeshTransformArray = SrcMesh->GetComponentSpaceTransforms();
+			const USkeletalMesh* SourceSkelMesh = SrcMesh->GetSkeletalMeshAsset();
+			const USkeletalMesh* TargetSkelMesh = TargetComp->GetSkeletalMeshAsset();
+			if (SourceSkelMesh && TargetSkelMesh && (!bBoneMapInitialized || SourceSkelMesh != CurrentlyUsedSourceMesh || TargetSkelMesh != CurrentlyUsedTargetMesh))
+			{
+				CurrentlyUsedSourceMesh = SourceSkelMesh;
+				CurrentlyUsedTargetMesh = TargetSkelMesh;
+				BoneMapToSource.Reset();
+				const FReferenceSkeleton& TargetRef = TargetSkelMesh->GetRefSkeleton();
+				const FReferenceSkeleton& SrcRef = SourceSkelMesh->GetRefSkeleton();
+				for (int32 BoneId = 0; BoneId < TargetRef.GetNum(); ++BoneId)
+				{
+					const FName BoneName = TargetRef.GetBoneName(BoneId);
+					const int32 SourceIdx = SrcRef.FindBoneIndex(BoneName);
+					if (SourceIdx != INDEX_NONE)
+					{
+						BoneMapToSource.Add(BoneId, SourceIdx);
+					}
+				}
+				bBoneMapInitialized = true;
+			}
+		}
+	}
 
 	if (const USkeletalMeshComponent* Mesh = Instance->GetSkelMeshComponent())
 	{
@@ -123,7 +156,45 @@ void FPatientAnimInstanceProxy::Update(float DeltaSeconds)
 
 bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 {
-	if (!BasePose)
+	if (bIsFaceInstance)
+	{
+		// Na malha Face do MetaHuman: inicializa em RefPose e copia as transformações relativas
+		// dos ossos do corpo (root -> pelvis -> spine_01..05 -> neck_01..02 -> head).
+		// Os 843 ossos da face (FACIAL_...) não existem no corpo e permanecem em sua pose local de referência,
+		// sendo deformados pelo RigLogic a partir das curvas faciais abaixo!
+		Output.ResetToRefPose();
+		if (SourceMeshTransformArray.Num() > 0 && SourceMesh.IsValid())
+		{
+			const FBoneContainer& PoseBones = Output.Pose.GetBoneContainer();
+			const USkeletalMesh* SrcMeshAsset = CurrentlyUsedSourceMesh.Get();
+			if (SrcMeshAsset)
+			{
+				const FReferenceSkeleton& SrcRef = SrcMeshAsset->GetRefSkeleton();
+				for (FCompactPoseBoneIndex PoseBoneIndex : Output.Pose.ForEachBoneIndex())
+				{
+					const FMeshPoseBoneIndex MeshBoneIndex = PoseBones.MakeMeshPoseIndex(PoseBoneIndex);
+					const int32* Value = BoneMapToSource.Find(MeshBoneIndex.GetInt());
+					if (Value && SourceMeshTransformArray.IsValidIndex(*Value))
+					{
+						const int32 SourceBoneIndex = *Value;
+						const int32 ParentIndex = SrcRef.GetParentIndex(SourceBoneIndex);
+						const FCompactPoseBoneIndex MyParentIndex = PoseBones.GetParentBoneIndex(PoseBoneIndex);
+						if (SourceMeshTransformArray.IsValidIndex(ParentIndex) && MyParentIndex != INDEX_NONE)
+						{
+							const FTransform& ParentTransform = SourceMeshTransformArray[ParentIndex];
+							const FTransform& ChildTransform = SourceMeshTransformArray[SourceBoneIndex];
+							Output.Pose[PoseBoneIndex] = ChildTransform.GetRelativeTransform(ParentTransform);
+						}
+						else
+						{
+							Output.Pose[PoseBoneIndex] = SourceMeshTransformArray[SourceBoneIndex];
+						}
+					}
+				}
+			}
+		}
+	}
+	else if (!BasePose)
 	{
 		Output.ResetToRefPose();
 	}
@@ -379,19 +450,22 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 		RightShoulderLocal.AddToTranslation(RightShoulderParentRot.Inverse().RotateVector(FVector(0.0f, 0.0f, ShoulderLiftZ)));
 	}
 
-	// Ângulos até o alvo em Component Space:
+	// Ângulos até o alvo em Component Space a partir da orientação atual da cabeça na pose da animação:
 	// Na convenção padrão da Unreal Engine: +X é Frente, +Y é Direita, +Z é Cima
 	const FVector Dir = (TargetCS - EyesCS).GetSafeNormal();
-	const float DistXY = FMath::Sqrt(Dir.X * Dir.X + Dir.Y * Dir.Y);
+	const FVector HeadForward = HeadCS.GetRotation().RotateVector(FVector::ForwardVector);
+	const FQuat AimQuat = FQuat::FindBetweenNormals(HeadForward, Dir);
+	const FRotator AimRot = AimQuat.Rotator();
+	const float TargetYaw = FMath::Clamp(FMath::UnwindDegrees(AimRot.Yaw), -MaxHeadYaw, MaxHeadYaw);
+	const float TargetPitch = FMath::Clamp(FMath::UnwindDegrees(AimRot.Pitch), -MaxHeadPitch, MaxHeadPitch);
 
-	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
-	const float TargetPitch = FMath::RadiansToDegrees(FMath::Atan2(Dir.Z, DistXY));
-	const float WantedWeight = FMath::Abs(TargetYaw) < 110.0f ? Engagement : 0.0f;
+	const float DotForward = FVector::DotProduct(HeadForward, Dir);
+	const float WantedWeight = (DotForward > -0.2f && FMath::Abs(TargetYaw) < 110.0f) ? Engagement : 0.0f;
 	Weight = FMath::FInterpTo(Weight, WantedWeight, DeltaTime, 2.5f);
 
 	// Cabeça segue devagar; os olhos chegam antes e cobrem o restante
-	const float WantedHeadYaw = FMath::Clamp(TargetYaw, -MaxHeadYaw, MaxHeadYaw) * Weight;
-	const float WantedHeadPitch = FMath::Clamp(TargetPitch, -MaxHeadPitch, MaxHeadPitch) * Weight;
+	const float WantedHeadYaw = TargetYaw * Weight;
+	const float WantedHeadPitch = TargetPitch * Weight;
 	HeadYaw = FMath::FInterpTo(HeadYaw, WantedHeadYaw, DeltaTime, HeadSpeed);
 	HeadPitch = FMath::FInterpTo(HeadPitch, WantedHeadPitch, DeltaTime, HeadSpeed);
 
@@ -399,8 +473,8 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float EyeTremorX = 0.35f * FMath::Sin(LifeTime * 8.8f) + 0.15f * FMath::Sin(LifeTime * 23.0f);
 	const float EyeTremorY = 0.25f * FMath::Cos(LifeTime * 11.3f);
 
-	const float WantedEyeYaw = FMath::Clamp(TargetYaw * Weight - HeadYaw, -MaxEyeYaw, MaxEyeYaw) + (Saccade.X + EyeTremorX) * Weight;
-	const float WantedEyePitch = FMath::Clamp(TargetPitch * Weight - HeadPitch, -MaxEyePitch, MaxEyePitch) + (Saccade.Y + EyeTremorY) * Weight;
+	const float WantedEyeYaw = FMath::Clamp((TargetYaw - HeadYaw) + (Saccade.X + EyeTremorX), -MaxEyeYaw, MaxEyeYaw) * Weight;
+	const float WantedEyePitch = FMath::Clamp((TargetPitch - HeadPitch) + (Saccade.Y + EyeTremorY), -MaxEyePitch, MaxEyePitch) * Weight;
 	EyeYaw = FMath::FInterpTo(EyeYaw, WantedEyeYaw, DeltaTime, 28.0f);
 	EyePitch = FMath::FInterpTo(EyePitch, WantedEyePitch, DeltaTime, 28.0f);
 
