@@ -46,6 +46,9 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	MaxHeadPitchDown = Instance->MaxHeadPitchDown;
 	bInvertHeadPitch = Instance->bInvertHeadPitch;
 	HeadPitchOffset = Instance->HeadPitchOffset;
+	HeadYawOffset = Instance->HeadYawOffset;
+	EyeYawOffset = Instance->EyeYawOffset;
+	EyePitchOffset = Instance->EyePitchOffset;
 	MaxEyeYaw = Instance->MaxEyeYaw;
 	MaxEyePitch = Instance->MaxEyePitch;
 	HeadSpeed = Instance->HeadSpeed;
@@ -288,12 +291,13 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, BlinkWeight, true);
 	}
 
-	// 2. Mandíbula / Fala (Jaw Open)
+	// 2. Mandíbula / Fala (Jaw Open - fala natural sem distorção extrema)
 	for (FName Name : {
-		FName(TEXT("CTRL_expressions_jawOpen")), FName(TEXT("CTRL_expressions_jawOpenExtreme")),
-		FName(TEXT("CTRL_C_jaw_ty")), FName(TEXT("CTRL_C_jaw_openExtreme_ty")),
-		FName(TEXT("CTRL_C_jaw")), FName(TEXT("CTRL_C_jaw_openExtreme")),
-		FName(TEXT("jawOpen")), FName(TEXT("jawOpenExtreme")), FName(TEXT("JawOpen"))
+		FName(TEXT("CTRL_expressions_jawOpen")),
+		FName(TEXT("CTRL_C_jaw_ty")),
+		FName(TEXT("CTRL_C_jaw")),
+		FName(TEXT("jawOpen")),
+		FName(TEXT("JawOpen"))
 	})
 	{
 		SetFaceCurve(Name, JawOpen, false);
@@ -514,7 +518,7 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, MouthPucker, true);
 	}
 
-	// 13. Alargamento / Estiramento (Mouth Wide / Stretch)
+	// 13. Alargamento / Estiramento (Mouth Wide / Stretch fonético - sem sorriso emocional)
 	for (FName Name : {
 		FName(TEXT("CTRL_expressions_mouthStretchL")), FName(TEXT("CTRL_expressions_mouthStretchR")),
 		FName(TEXT("CTRL_expressions_mouthCornerWideL")), FName(TEXT("CTRL_expressions_mouthCornerWideR")),
@@ -526,12 +530,6 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	})
 	{
 		SetFaceCurve(Name, MouthWide, false);
-	}
-	for (FName Name : {
-		FName(TEXT("head_lod0_mesh__mouth_cornerPull_left")), FName(TEXT("head_lod0_mesh__mouth_cornerPull_right"))
-	})
-	{
-		SetFaceCurve(Name, MouthWide, true);
 	}
 
 	// 14. Lábio Inferior / Mordida Labial (LowerLipIn / Bite - fonemas F, V)
@@ -687,20 +685,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, EyeDownVal, true);
 	}
 
-	// Raw Controls bipolares do RigLogic
-	SetFaceCurve(FName(TEXT("CTRL_L_eye.tx")), -NormEyeYaw, false);
-	SetFaceCurve(FName(TEXT("CTRL_R_eye.tx")), -NormEyeYaw, false);
-	SetFaceCurve(FName(TEXT("CTRL_L_eye_tx")), -NormEyeYaw, false);
-	SetFaceCurve(FName(TEXT("CTRL_R_eye_tx")), -NormEyeYaw, false);
-
-	SetFaceCurve(FName(TEXT("CTRL_L_eye.ty")), NormEyePitch, false);
-	SetFaceCurve(FName(TEXT("CTRL_R_eye.ty")), NormEyePitch, false);
-	SetFaceCurve(FName(TEXT("CTRL_L_eye_ty")), NormEyePitch, false);
-	SetFaceCurve(FName(TEXT("CTRL_R_eye_ty")), NormEyePitch, false);
-
+	// Raw Controls bipolares do RigLogic (apenas os master controls para evitar duplicação ou estrabismo)
 	SetFaceCurve(FName(TEXT("CTRL_C_eye_parallelLook.tx")), -NormEyeYaw, false);
 	SetFaceCurve(FName(TEXT("CTRL_C_eye_parallelLook.ty")), NormEyePitch, false);
-	SetFaceCurve(FName(TEXT("CTRL_expressions.eyeParallelLookDirection")), NormEyeYaw, false);
 
 	if (!bIsFaceInstance)
 	{
@@ -824,7 +811,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float TargetPitch = FMath::RadiansToDegrees(FMath::Atan2(Dir.Z, DistXY));
 
 	// Delta angular relativo necessário em relação à pose atual da animação (compensa curvatura sentada)
-	const float FullDeltaYaw = FMath::UnwindDegrees(TargetYaw - CurrentHeadYaw);
+	const float FullDeltaYaw = FMath::UnwindDegrees(TargetYaw - CurrentHeadYaw) + HeadYawOffset;
 	const float FullDeltaPitch = (bInvertHeadPitch ? -1.0f : 1.0f) * FMath::UnwindDegrees(TargetPitch - CurrentHeadPitch) + HeadPitchOffset;
 
 	const float TargetHeadYaw = FMath::Clamp(FullDeltaYaw, -MaxHeadYaw, MaxHeadYaw);
@@ -833,7 +820,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float WantedWeight = (Dir.Y > -0.2f && FMath::Abs(FullDeltaYaw) < 110.0f) ? Engagement : 0.0f;
 	Weight = FMath::FInterpTo(Weight, WantedWeight, DeltaTime, 2.5f);
 
-	// Cabeça segue devagar com peso suave
+	// Cabeça segue suavemente em direção ao alvo
 	const float WantedHeadYaw = TargetHeadYaw * Weight;
 	const float WantedHeadPitch = TargetHeadPitch * Weight;
 	HeadYaw = FMath::FInterpTo(HeadYaw, WantedHeadYaw, DeltaTime, HeadSpeed);
@@ -855,33 +842,33 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	}
 #endif
 
-	// Vida: balanço leve o tempo todo, acenos curtos acompanhando a fala e inclinação lateral (head tilt)
-	const float IdleYaw = 1.3f * FMath::Sin(LifeTime * 0.37f) + 0.6f * FMath::Sin(LifeTime * 0.89f);
-	const float IdlePitch = 0.8f * FMath::Sin(LifeTime * 0.53f);
-	const float IdleRoll = 1.2f * FMath::Sin(LifeTime * 0.29f + 0.5f);
+	// Vida: balanço leve e natural, mantendo o foco centralizado no enfermeiro
+	const float IdleYaw = 0.4f * FMath::Sin(LifeTime * 0.37f) + 0.2f * FMath::Sin(LifeTime * 0.89f);
+	const float IdlePitch = 0.4f * FMath::Sin(LifeTime * 0.53f);
+	const float IdleRoll = 0.3f * FMath::Sin(LifeTime * 0.29f + 0.5f);
 
 	// Gesticulação conversacional ativa:
-	// - Aceno suave de cabeça (nod afirmativo e ênfase silábica)
-	const float TalkPitch = 2.4f * Speech + 1.0f * Speech * FMath::Sin(LifeTime * 4.6f);
-	const float TalkYaw = 1.2f * Speech * FMath::Sin(LifeTime * 1.5f);
-	// - Inclinação lateral de escuta/atenção (head tilt típico de jovem de 24 anos ao conversar)
-	const float TalkRoll = 1.6f * Speech * FMath::Sin(LifeTime * 1.1f + 0.8f);
+	// - Aceno suave de cabeça (nod afirmativo e ênfase silábica - sutil e focado)
+	const float TalkPitch = 0.8f * Speech + 0.4f * Speech * FMath::Sin(LifeTime * 4.6f);
+	const float TalkYaw = 0.2f * Speech * FMath::Sin(LifeTime * 1.5f);
+	// - Inclinação lateral de escuta/atenção (micro-tilt suave)
+	const float TalkRoll = 0.3f * Speech * FMath::Sin(LifeTime * 1.1f + 0.8f);
 
 	const float TotalYaw = HeadYaw + IdleYaw + TalkYaw;
 	const float TotalPitch = HeadPitch + IdlePitch + TalkPitch;
 	const float TotalRoll = IdleRoll + TalkRoll;
 
 	// Micro-tremor nistágmico fisiológico contínuo (~1.4 Hz, micromovimento foveal essencial)
-	const float EyeTremorX = 0.15f * FMath::Sin(LifeTime * 8.8f) + 0.08f * FMath::Sin(LifeTime * 23.0f);
-	const float EyeTremorY = 0.12f * FMath::Cos(LifeTime * 11.3f);
+	const float EyeTremorX = 0.08f * FMath::Sin(LifeTime * 8.8f) + 0.04f * FMath::Sin(LifeTime * 23.0f);
+	const float EyeTremorY = 0.06f * FMath::Cos(LifeTime * 11.3f);
 
 	// Reflexo Vestíbulo-Ocular (VOR) e fixação foveal direta:
 	// Os olhos cobrem o resíduo angular exato entre o alvo real no mundo e a orientação resultante da cabeça
 	const float ResidualYaw = (FullDeltaYaw - TotalYaw) * Weight;
 	const float ResidualPitch = (FullDeltaPitch - TotalPitch) * Weight;
 
-	const float WantedEyeYaw = FMath::Clamp(ResidualYaw + (Saccade.X + EyeTremorX), -MaxEyeYaw, MaxEyeYaw);
-	const float WantedEyePitch = FMath::Clamp(ResidualPitch + (Saccade.Y + EyeTremorY), -MaxEyePitch, MaxEyePitch);
+	const float WantedEyeYaw = FMath::Clamp(ResidualYaw + EyeYawOffset + (Saccade.X + EyeTremorX), -MaxEyeYaw, MaxEyeYaw);
+	const float WantedEyePitch = FMath::Clamp(ResidualPitch + EyePitchOffset + (Saccade.Y + EyeTremorY), -MaxEyePitch, MaxEyePitch);
 	EyeYaw = FMath::FInterpTo(EyeYaw, WantedEyeYaw, DeltaTime, 35.0f);
 	EyePitch = FMath::FInterpTo(EyePitch, WantedEyePitch, DeltaTime, 35.0f);
 

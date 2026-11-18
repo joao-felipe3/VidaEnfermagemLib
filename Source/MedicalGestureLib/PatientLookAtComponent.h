@@ -71,6 +71,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits")
 	float HeadPitchOffset = 0.0f;
 
+	// Offset adicional em graus para ajuste horizontal (Yaw) da cabeça (positivo = vira para a direita, negativo = esquerda)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits")
+	float HeadYawOffset = 0.0f;
+
+	// Offset adicional em graus para ajuste fino horizontal (Yaw) dos olhos
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits")
+	float EyeYawOffset = 0.0f;
+
+	// Offset adicional em graus para ajuste fino vertical (Pitch) dos olhos
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits")
+	float EyePitchOffset = 0.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "45"))
 	float MaxEyeYaw = 25.0f;
 

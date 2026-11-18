@@ -388,24 +388,21 @@ void UPatientVoiceComponent::GetShapeWeights(TCHAR Shape,
   // A, E = O, F = U/W, G = F/V, H = L, X = repouso
   static const TMap<TCHAR, TArray<float>> Shapes = {
       // A = M/B/P (oclusiva bilabial: lábios selados com pressão firme)
-      {TEXT('A'), {0.00f, 0.00f, 0.00f, 0.00f, 0.85f, 0.00f, 0.00f}},
-      // B = K/S/T/I (dental/alveolar e semivogais: dentes próximos, leve
-      // abertura lateral)
-      {TEXT('B'), {0.16f, 0.00f, 0.24f, 0.00f, 0.00f, 0.10f, 0.15f}},
-      // C = E / Ê / É (vogal média não-arredondada: boca alargada, abertura
-      // média)
-      {TEXT('C'), {0.42f, 0.00f, 0.32f, 0.00f, 0.00f, 0.10f, 0.00f}},
-      // D = A / Á (vogal aberta: abertura ampla e natural da mandíbula)
-      {TEXT('D'), {0.70f, 0.00f, 0.14f, 0.00f, 0.00f, 0.08f, 0.00f}},
-      // E = O / Ó (vogal posterior média arredondada: formato oval/arredondado)
-      {TEXT('E'), {0.42f, 0.55f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f}},
-      // F = U / W (vogal posterior fechada arredondada: bico labial estreito)
-      {TEXT('F'), {0.20f, 0.80f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f}},
-      // G = F / V (fricativa labiodental: lábio inferior toca incisivos
-      // superiores)
-      {TEXT('G'), {0.12f, 0.00f, 0.08f, 0.75f, 0.00f, 0.18f, 0.00f}},
-      // H = L / R / LH (líquida alveolar: ponta da língua claramente elevada)
-      {TEXT('H'), {0.38f, 0.00f, 0.12f, 0.00f, 0.00f, 0.08f, 0.75f}},
+      {TEXT('A'), {0.00f, 0.00f, 0.00f, 0.00f, 0.55f, 0.00f, 0.00f}},
+      // B = K/S/T/I (dental/alveolar e semivogais: dentes próximos, leve abertura lateral)
+      {TEXT('B'), {0.10f, 0.00f, 0.12f, 0.00f, 0.00f, 0.05f, 0.10f}},
+      // C = E / Ê / É (vogal média não-arredondada: boca alargada, abertura moderada)
+      {TEXT('C'), {0.24f, 0.00f, 0.18f, 0.00f, 0.00f, 0.05f, 0.00f}},
+      // D = A / Á (vogal aberta: abertura natural da mandíbula em fala coloquial)
+      {TEXT('D'), {0.40f, 0.00f, 0.08f, 0.00f, 0.00f, 0.04f, 0.00f}},
+      // E = O / Ó (vogal posterior média arredondada: formato oval/arredondado moderado)
+      {TEXT('E'), {0.22f, 0.32f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f}},
+      // F = U / W (vogal posterior fechada arredondada: bico labial)
+      {TEXT('F'), {0.12f, 0.45f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f}},
+      // G = F / V (fricativa labiodental: lábio inferior aproxima dos incisivos)
+      {TEXT('G'), {0.08f, 0.00f, 0.05f, 0.40f, 0.00f, 0.10f, 0.00f}},
+      // H = L / R / LH (líquida alveolar: ponta da língua elevada)
+      {TEXT('H'), {0.20f, 0.00f, 0.06f, 0.00f, 0.00f, 0.04f, 0.45f}},
   };
 
   const TArray<float> *Weights = Shapes.Find(Shape);
@@ -526,16 +523,16 @@ void UPatientVoiceComponent::TickComponent(
           FMath::Clamp(Envelope * EnvelopeGain * JawScale, 0.0f, 1.0f) *
           MouthIntensity;
       const float ProceduralJaw =
-          (0.35f + 0.30f * FMath::Sin(SpeechTime * 14.0f) *
+          (0.18f + 0.12f * FMath::Sin(SpeechTime * 14.0f) *
                        FMath::Sin(SpeechTime * 7.5f)) *
           MouthIntensity;
-      TargetMouth[Jaw] = FMath::Max(
-          Loudness, FMath::Clamp(ProceduralJaw, 0.15f * MouthIntensity,
-                                 0.75f * MouthIntensity));
+      TargetMouth[Jaw] = FMath::Clamp(
+          FMath::Max(Loudness * 0.45f, ProceduralJaw),
+          0.06f * MouthIntensity, 0.40f * MouthIntensity);
       TargetMouth[Wide] =
-          0.20f * MouthIntensity +
-          0.15f * MouthIntensity * FMath::Cos(SpeechTime * 10.0f);
-      TargetMouth[UpperUp] = 0.15f * TargetMouth[Jaw];
+          0.10f * MouthIntensity +
+          0.08f * MouthIntensity * FMath::Cos(SpeechTime * 10.0f);
+      TargetMouth[UpperUp] = 0.08f * TargetMouth[Jaw];
     }
   }
 
@@ -574,15 +571,13 @@ void UPatientVoiceComponent::ApplyMorphs() {
     FaceInst->MouthWide = CurrentMouth[Wide];
   }
 
-  // 1. Jaw (abertura de mandíbula / vogais abertas)
+  // 1. Jaw (abertura de mandíbula / vogais abertas - NUNCA jawOpenExtreme em fala normal)
   const float JawVal = CurrentMouth[Jaw];
   SetFaceValue(Mesh,
-               {JawOpenMorph, TEXT("jawOpen"), TEXT("jawOpenExtreme"),
+               {JawOpenMorph, TEXT("jawOpen"),
                 TEXT("head_wm1_jawOpen"), TEXT("JawOpen"),
-                TEXT("CTRL_expressions_jawOpen"),
-                TEXT("CTRL_expressions_jawOpenExtreme"), TEXT("CTRL_C_jaw_ty"),
-                TEXT("CTRL_C_jaw_openExtreme_ty"), TEXT("CTRL_C_jaw"),
-                TEXT("CTRL_C_jaw_openExtreme"),
+                TEXT("CTRL_expressions_jawOpen"), TEXT("CTRL_C_jaw_ty"),
+                TEXT("CTRL_C_jaw"),
                 TEXT("head_lod0_mesh__jaw_open")},
                JawVal);
 
@@ -619,38 +614,22 @@ void UPatientVoiceComponent::ApplyMorphs() {
                 TEXT("head_lod0_mesh__mouth_funnel_DR")},
                PuckerVal);
 
-  // 3. Wide (vogais abertas / sorriso fonético)
+  // 3. Wide (vogais abertas / abertura lateral fonética - NUNCA sorriso emocional)
   const float WideVal = CurrentMouth[Wide];
   SetFaceValue(Mesh,
                {MouthWideMorph,
                 TEXT("mouthStretchL"),
                 TEXT("mouthStretchR"),
-                TEXT("mouthCornerPullL"),
-                TEXT("mouthCornerPullR"),
-                TEXT("mouth_cornerPull_left"),
-                TEXT("mouth_cornerPull_right"),
-                TEXT("head_wm3_smile_L"),
-                TEXT("head_wm3_smile_R"),
                 TEXT("MouthStretchLeft"),
                 TEXT("MouthStretchRight"),
-                TEXT("MouthSmileLeft"),
-                TEXT("MouthSmileRight"),
-                TEXT("CTRL_expressions_mouthSmileL"),
-                TEXT("CTRL_expressions_mouthSmileR"),
-                TEXT("CTRL_expressions_mouthCornerPullL"),
-                TEXT("CTRL_expressions_mouthCornerPullR"),
                 TEXT("CTRL_expressions_mouthStretchL"),
                 TEXT("CTRL_expressions_mouthStretchR"),
                 TEXT("CTRL_expressions_mouthCornerWideL"),
                 TEXT("CTRL_expressions_mouthCornerWideR"),
                 TEXT("CTRL_L_mouth_stretch_ty"),
                 TEXT("CTRL_R_mouth_stretch_ty"),
-                TEXT("CTRL_L_mouth_cornerPull_ty"),
-                TEXT("CTRL_R_mouth_cornerPull_ty"),
-                TEXT("CTRL_L_mouth_cornerPull"),
-                TEXT("CTRL_R_mouth_cornerPull"),
-                TEXT("head_lod0_mesh__mouth_cornerPull_left"),
-                TEXT("head_lod0_mesh__mouth_cornerPull_right")},
+                TEXT("CTRL_L_mouth_stretch"),
+                TEXT("CTRL_R_mouth_stretch")},
                WideVal);
 
   // 4. LowerLipIn / Bite (consoantes F e V)

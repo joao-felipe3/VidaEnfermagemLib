@@ -222,6 +222,9 @@ void UPatientLookAtComponent::EnsureInitialized() {
         Instance->MaxHeadPitchDown = MaxHeadPitchDown;
         Instance->bInvertHeadPitch = bInvertHeadPitch;
         Instance->HeadPitchOffset = HeadPitchOffset;
+        Instance->HeadYawOffset = HeadYawOffset;
+        Instance->EyeYawOffset = EyeYawOffset;
+        Instance->EyePitchOffset = EyePitchOffset;
         Instance->MaxEyeYaw = MaxEyeYaw;
         Instance->MaxEyePitch = MaxEyePitch;
         Instance->HeadSpeed = HeadSpeed;
@@ -733,20 +736,12 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
                  DownVal);
 
     SetFaceValue(TargetFace,
-                 {TEXT("CTRL_L_eye.tx"), TEXT("CTRL_R_eye.tx"),
-                  TEXT("CTRL_L_eye_tx"), TEXT("CTRL_R_eye_tx"),
-                  TEXT("CTRL_C_eye_parallelLook.tx")},
+                 {TEXT("CTRL_C_eye_parallelLook.tx")},
                  -NormYaw);
 
     SetFaceValue(TargetFace,
-                 {TEXT("CTRL_L_eye.ty"), TEXT("CTRL_R_eye.ty"),
-                  TEXT("CTRL_L_eye_ty"), TEXT("CTRL_R_eye_ty"),
-                  TEXT("CTRL_C_eye_parallelLook.ty")},
+                 {TEXT("CTRL_C_eye_parallelLook.ty")},
                  NormPitch);
-
-    SetFaceValue(TargetFace,
-                 {TEXT("CTRL_expressions.eyeParallelLookDirection")},
-                 NormYaw);
   }
 
   const UPatientVoiceComponent *VoiceComp = Voice.Get();
@@ -816,6 +811,9 @@ void UPatientLookAtComponent::TickComponent(
   Instance->MaxHeadPitchDown = MaxHeadPitchDown;
   Instance->bInvertHeadPitch = bInvertHeadPitch;
   Instance->HeadPitchOffset = HeadPitchOffset;
+  Instance->HeadYawOffset = HeadYawOffset;
+  Instance->EyeYawOffset = EyeYawOffset;
+  Instance->EyePitchOffset = EyePitchOffset;
   Instance->MaxEyeYaw = MaxEyeYaw;
   Instance->MaxEyePitch = MaxEyePitch;
   Instance->HeadSpeed = HeadSpeed;
