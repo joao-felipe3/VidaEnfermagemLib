@@ -94,9 +94,20 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 		TargetCS = Mesh->GetComponentTransform().InverseTransformPosition(Instance->LookTargetWorld);
 	}
 
-	// Transmite a rotação ocular computada para ser consumida pelos morph targets no LookAtComponent
-	Instance->EyeYaw = EyeYaw;
-	Instance->EyePitch = EyePitch;
+	if (bIsFaceInstance)
+	{
+		// Na instância da Face, recebe a rotação ocular computada pelo Body / LookAtComponent
+		EyeYaw = Instance->EyeYaw;
+		EyePitch = Instance->EyePitch;
+		Engagement = Instance->Engagement;
+		Speech = Instance->Speech;
+	}
+	else
+	{
+		// Na instância do Body, transmite a rotação ocular computada para ser consumida pelo LookAtComponent e Face
+		Instance->EyeYaw = EyeYaw;
+		Instance->EyePitch = EyePitch;
+	}
 }
 
 void FPatientAnimInstanceProxy::Update(float DeltaSeconds)
@@ -111,49 +122,38 @@ void FPatientAnimInstanceProxy::Update(float DeltaSeconds)
 		PoseTime = Length > 0.0f ? FMath::Fmod(PoseTime + DeltaSeconds, Length) : 0.0f;
 	}
 
-	// Movimentos sacádicos sociais e desvio reflexivo cognitivo (Cognitive Gaze Aversion):
-	// - Quando falando: desvia o olhar ~35% das vezes enquanto formula pensamento clínico ou relata sintomas
-	// - Quando escutando: alterna fovealmente entre olho esquerdo, olho direito e leitura labial do estudante
+	// Micro-sacadas foveais fisiológicas e contato visual direto:
+	// A ~1.3m de distância, a distância interpupilar humana (~6.3 cm) corresponde a ~2.7° no campo visual total (±1.3°).
+	// O paciente fixa primariamente entre os olhos do estudante (0, 0), com micro-deslocamentos sutis (<0.8°) entre os olhos
+	// para conferir vivacidade orgânica sem desviar o olhar nem quebrar o contato visual direto.
 	if (LifeTime >= NextSaccade)
 	{
 		static int32 SaccadeTargetIndex = 0;
-		SaccadeTargetIndex = (SaccadeTargetIndex + 1) % 5;
+		SaccadeTargetIndex = (SaccadeTargetIndex + 1) % 4;
 
-		const bool bIsSpeaking = Speech > 0.04f;
-
-		if (bIsSpeaking && SaccadeTargetIndex == 4)
+		switch (SaccadeTargetIndex)
 		{
-			// Desvio cognitivo ao formular pensamento durante a fala (olhar reflexivo lateral)
-			const float AversionSign = (Random.FRand() < 0.5f) ? -1.0f : 1.0f;
-			Saccade = FVector2D(AversionSign * Random.FRandRange(7.5f, 11.5f), Random.FRandRange(-3.5f, 2.0f));
-			NextSaccade = LifeTime + Random.FRandRange(0.8f, 1.4f);
-		}
-		else
-		{
-			switch (SaccadeTargetIndex)
-			{
-			case 0:
-				// Foco foveal no olho esquerdo do estudante
-				Saccade = FVector2D(-4.5f + Random.FRandRange(-0.8f, 0.8f), 0.8f + Random.FRandRange(-0.4f, 0.4f));
-				NextSaccade = LifeTime + Random.FRandRange(1.6f, 2.6f);
-				break;
-			case 1:
-				// Foco foveal no olho direito do estudante
-				Saccade = FVector2D(4.5f + Random.FRandRange(-0.8f, 0.8f), 0.8f + Random.FRandRange(-0.4f, 0.4f));
-				NextSaccade = LifeTime + Random.FRandRange(1.6f, 2.6f);
-				break;
-			case 2:
-				// Leitura orofacial na boca do estudante (escuta atenta e comunicação empática)
-				Saccade = FVector2D(Random.FRandRange(-1.2f, 1.2f), -4.2f + Random.FRandRange(-0.6f, 0.6f));
-				NextSaccade = LifeTime + Random.FRandRange(1.2f, 2.0f);
-				break;
-			case 3:
-			default:
-				// Micro-ajuste reflexivo rápido
-				Saccade = FVector2D(Random.FRandRange(-3.2f, 3.2f), Random.FRandRange(-1.0f, 1.5f));
-				NextSaccade = LifeTime + Random.FRandRange(0.9f, 1.6f);
-				break;
-			}
+		case 0:
+		default:
+			// Contato visual direto central (ponte do nariz / entre os olhos do usuário)
+			Saccade = FVector2D(Random.FRandRange(-0.25f, 0.25f), Random.FRandRange(-0.20f, 0.20f));
+			NextSaccade = LifeTime + Random.FRandRange(2.0f, 3.5f);
+			break;
+		case 1:
+			// Micro-fixação no olho esquerdo do usuário
+			Saccade = FVector2D(-0.70f + Random.FRandRange(-0.15f, 0.15f), Random.FRandRange(-0.20f, 0.20f));
+			NextSaccade = LifeTime + Random.FRandRange(1.5f, 2.8f);
+			break;
+		case 2:
+			// Micro-fixação no olho direito do usuário
+			Saccade = FVector2D(0.70f + Random.FRandRange(-0.15f, 0.15f), Random.FRandRange(-0.20f, 0.20f));
+			NextSaccade = LifeTime + Random.FRandRange(1.5f, 2.8f);
+			break;
+		case 3:
+			// Micro-ajuste sutil de atenção
+			Saccade = FVector2D(Random.FRandRange(-0.45f, 0.45f), Random.FRandRange(-0.25f, 0.20f));
+			NextSaccade = LifeTime + Random.FRandRange(1.0f, 2.0f);
+			break;
 		}
 	}
 }
@@ -597,9 +597,10 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	const float EyeDownVal = NormEyePitch < 0.0f ? -NormEyePitch : 0.0f;
 
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.eyeLookLeftL")), FName(TEXT("CTRL_expressions.eyeLookLeftR")),
 		FName(TEXT("CTRL_expressions_eyeLookLeftL")), FName(TEXT("CTRL_expressions_eyeLookLeftR")),
-		FName(TEXT("CTRL_L_eye_tx")), FName(TEXT("CTRL_R_eye_tx")),
 		FName(TEXT("eyeLookLeftL")), FName(TEXT("eyeLookLeftR")),
+		FName(TEXT("eye_lookLeft_L")), FName(TEXT("eye_lookLeft_R")),
 		FName(TEXT("eyeLookLeftLeft")), FName(TEXT("eyeLookLeftRight")),
 		FName(TEXT("EyeLookLeftLeft")), FName(TEXT("EyeLookLeftRight"))
 	})
@@ -607,6 +608,7 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, EyeLeftVal, false);
 	}
 	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__eye_lookLeft_L")), FName(TEXT("head_lod0_mesh__eye_lookLeft_R")),
 		FName(TEXT("cartilage_lod0_mesh__eye_lookLeft_L")), FName(TEXT("cartilage_lod0_mesh__eye_lookLeft_R"))
 	})
 	{
@@ -614,8 +616,10 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	}
 
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.eyeLookRightL")), FName(TEXT("CTRL_expressions.eyeLookRightR")),
 		FName(TEXT("CTRL_expressions_eyeLookRightL")), FName(TEXT("CTRL_expressions_eyeLookRightR")),
 		FName(TEXT("eyeLookRightL")), FName(TEXT("eyeLookRightR")),
+		FName(TEXT("eye_lookRight_L")), FName(TEXT("eye_lookRight_R")),
 		FName(TEXT("eyeLookRightLeft")), FName(TEXT("eyeLookRightRight")),
 		FName(TEXT("EyeLookRightLeft")), FName(TEXT("EyeLookRightRight"))
 	})
@@ -623,6 +627,7 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, EyeRightVal, false);
 	}
 	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__eye_lookRight_L")), FName(TEXT("head_lod0_mesh__eye_lookRight_R")),
 		FName(TEXT("cartilage_lod0_mesh__eye_lookRight_L")), FName(TEXT("cartilage_lod0_mesh__eye_lookRight_R"))
 	})
 	{
@@ -630,9 +635,10 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	}
 
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.eyeLookUpL")), FName(TEXT("CTRL_expressions.eyeLookUpR")),
 		FName(TEXT("CTRL_expressions_eyeLookUpL")), FName(TEXT("CTRL_expressions_eyeLookUpR")),
-		FName(TEXT("CTRL_L_eye_ty")), FName(TEXT("CTRL_R_eye_ty")),
 		FName(TEXT("eyeLookUpL")), FName(TEXT("eyeLookUpR")),
+		FName(TEXT("eye_lookUp_L")), FName(TEXT("eye_lookUp_R")),
 		FName(TEXT("eyeLookUpLeft")), FName(TEXT("eyeLookUpRight")),
 		FName(TEXT("EyeLookUpLeft")), FName(TEXT("EyeLookUpRight"))
 	})
@@ -640,6 +646,7 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, EyeUpVal, false);
 	}
 	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__eye_lookUp_L")), FName(TEXT("head_lod0_mesh__eye_lookUp_R")),
 		FName(TEXT("cartilage_lod0_mesh__eye_lookUp_L")), FName(TEXT("cartilage_lod0_mesh__eye_lookUp_R"))
 	})
 	{
@@ -647,8 +654,10 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	}
 
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.eyeLookDownL")), FName(TEXT("CTRL_expressions.eyeLookDownR")),
 		FName(TEXT("CTRL_expressions_eyeLookDownL")), FName(TEXT("CTRL_expressions_eyeLookDownR")),
 		FName(TEXT("eyeLookDownL")), FName(TEXT("eyeLookDownR")),
+		FName(TEXT("eye_lookDown_L")), FName(TEXT("eye_lookDown_R")),
 		FName(TEXT("eyeLookDownLeft")), FName(TEXT("eyeLookDownRight")),
 		FName(TEXT("EyeLookDownLeft")), FName(TEXT("EyeLookDownRight"))
 	})
@@ -656,11 +665,27 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, EyeDownVal, false);
 	}
 	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__eye_lookDown_L")), FName(TEXT("head_lod0_mesh__eye_lookDown_R")),
 		FName(TEXT("cartilage_lod0_mesh__eye_lookDown_L")), FName(TEXT("cartilage_lod0_mesh__eye_lookDown_R"))
 	})
 	{
 		SetFaceCurve(Name, EyeDownVal, true);
 	}
+
+	// Raw Controls bipolares do RigLogic
+	SetFaceCurve(FName(TEXT("CTRL_L_eye.tx")), -NormEyeYaw, false);
+	SetFaceCurve(FName(TEXT("CTRL_R_eye.tx")), -NormEyeYaw, false);
+	SetFaceCurve(FName(TEXT("CTRL_L_eye_tx")), -NormEyeYaw, false);
+	SetFaceCurve(FName(TEXT("CTRL_R_eye_tx")), -NormEyeYaw, false);
+
+	SetFaceCurve(FName(TEXT("CTRL_L_eye.ty")), NormEyePitch, false);
+	SetFaceCurve(FName(TEXT("CTRL_R_eye.ty")), NormEyePitch, false);
+	SetFaceCurve(FName(TEXT("CTRL_L_eye_ty")), NormEyePitch, false);
+	SetFaceCurve(FName(TEXT("CTRL_R_eye_ty")), NormEyePitch, false);
+
+	SetFaceCurve(FName(TEXT("CTRL_C_eye_parallelLook.tx")), -NormEyeYaw, false);
+	SetFaceCurve(FName(TEXT("CTRL_C_eye_parallelLook.ty")), NormEyePitch, false);
+	SetFaceCurve(FName(TEXT("CTRL_expressions.eyeParallelLookDirection")), NormEyeYaw, false);
 
 	if (!bIsFaceInstance)
 	{
@@ -706,7 +731,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const FTransform NeckCS = CSPose.GetComponentSpaceTransform(Neck);
 	const FQuat NeckParentRot = CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Neck)).GetRotation();
 
-	FVector EyesCS = HeadCS.GetLocation() + FVector(10.0f, 0.0f, 4.0f);
+	FVector EyesCS = HeadCS.GetLocation() + HeadCS.GetRotation().RotateVector(FVector(10.0f, 0.0f, 4.0f));
 	if (bHasEyes)
 	{
 		EyesCS = (CSPose.GetComponentSpaceTransform(LeftEye).GetLocation() + CSPose.GetComponentSpaceTransform(RightEye).GetLocation()) * 0.5f;
@@ -772,27 +797,21 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const FVector HeadForward = HeadCS.GetRotation().RotateVector(FVector::ForwardVector);
 	const FQuat AimQuat = FQuat::FindBetweenNormals(HeadForward, Dir);
 	const FRotator AimRot = AimQuat.Rotator();
-	const float TargetYaw = FMath::Clamp(FMath::UnwindDegrees(AimRot.Yaw), -MaxHeadYaw, MaxHeadYaw);
-	const float TargetPitch = FMath::Clamp(FMath::UnwindDegrees(AimRot.Pitch), -MaxHeadPitch, MaxHeadPitch);
+	const float FullTargetYaw = FMath::UnwindDegrees(AimRot.Yaw);
+	const float FullTargetPitch = FMath::UnwindDegrees(AimRot.Pitch);
+
+	const float TargetHeadYaw = FMath::Clamp(FullTargetYaw, -MaxHeadYaw, MaxHeadYaw);
+	const float TargetHeadPitch = FMath::Clamp(FullTargetPitch, -MaxHeadPitch, MaxHeadPitch);
 
 	const float DotForward = FVector::DotProduct(HeadForward, Dir);
-	const float WantedWeight = (DotForward > -0.2f && FMath::Abs(TargetYaw) < 110.0f) ? Engagement : 0.0f;
+	const float WantedWeight = (DotForward > -0.2f && FMath::Abs(FullTargetYaw) < 110.0f) ? Engagement : 0.0f;
 	Weight = FMath::FInterpTo(Weight, WantedWeight, DeltaTime, 2.5f);
 
-	// Cabeça segue devagar; os olhos chegam antes e cobrem o restante
-	const float WantedHeadYaw = TargetYaw * Weight;
-	const float WantedHeadPitch = TargetPitch * Weight;
+	// Cabeça segue devagar com peso suave
+	const float WantedHeadYaw = TargetHeadYaw * Weight;
+	const float WantedHeadPitch = TargetHeadPitch * Weight;
 	HeadYaw = FMath::FInterpTo(HeadYaw, WantedHeadYaw, DeltaTime, HeadSpeed);
 	HeadPitch = FMath::FInterpTo(HeadPitch, WantedHeadPitch, DeltaTime, HeadSpeed);
-
-	// Micro-tremor nistágmico fisiológico contínuo (~1.4 Hz, micromovimento essencial para vida foveal)
-	const float EyeTremorX = 0.35f * FMath::Sin(LifeTime * 8.8f) + 0.15f * FMath::Sin(LifeTime * 23.0f);
-	const float EyeTremorY = 0.25f * FMath::Cos(LifeTime * 11.3f);
-
-	const float WantedEyeYaw = FMath::Clamp((TargetYaw - HeadYaw) + (Saccade.X + EyeTremorX), -MaxEyeYaw, MaxEyeYaw) * Weight;
-	const float WantedEyePitch = FMath::Clamp((TargetPitch - HeadPitch) + (Saccade.Y + EyeTremorY), -MaxEyePitch, MaxEyePitch) * Weight;
-	EyeYaw = FMath::FInterpTo(EyeYaw, WantedEyeYaw, DeltaTime, 28.0f);
-	EyePitch = FMath::FInterpTo(EyePitch, WantedEyePitch, DeltaTime, 28.0f);
 
 	// Vida: balanço leve o tempo todo, acenos curtos acompanhando a fala e inclinação lateral (head tilt)
 	const float IdleYaw = 1.3f * FMath::Sin(LifeTime * 0.37f) + 0.6f * FMath::Sin(LifeTime * 0.89f);
@@ -809,6 +828,20 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float TotalYaw = HeadYaw + IdleYaw + TalkYaw;
 	const float TotalPitch = HeadPitch + IdlePitch + TalkPitch;
 	const float TotalRoll = IdleRoll + TalkRoll;
+
+	// Micro-tremor nistágmico fisiológico contínuo (~1.4 Hz, micromovimento foveal essencial)
+	const float EyeTremorX = 0.15f * FMath::Sin(LifeTime * 8.8f) + 0.08f * FMath::Sin(LifeTime * 23.0f);
+	const float EyeTremorY = 0.12f * FMath::Cos(LifeTime * 11.3f);
+
+	// Reflexo Vestíbulo-Ocular (VOR) e fixação foveal direta:
+	// Os olhos cobrem o resíduo angular exato entre o alvo real no mundo e a orientação resultante da cabeça
+	const float ResidualYaw = (FullTargetYaw - TotalYaw) * Weight;
+	const float ResidualPitch = (FullTargetPitch - TotalPitch) * Weight;
+
+	const float WantedEyeYaw = FMath::Clamp(ResidualYaw + (Saccade.X + EyeTremorX), -MaxEyeYaw, MaxEyeYaw);
+	const float WantedEyePitch = FMath::Clamp(ResidualPitch + (Saccade.Y + EyeTremorY), -MaxEyePitch, MaxEyePitch);
+	EyeYaw = FMath::FInterpTo(EyeYaw, WantedEyeYaw, DeltaTime, 35.0f);
+	EyePitch = FMath::FInterpTo(EyePitch, WantedEyePitch, DeltaTime, 35.0f);
 
 	// 35% do giro no pescoço e 65% na cabeça, em rotação nativa de Component Space (FRotator(Pitch, Yaw, Roll).Quaternion())
 	const FQuat NeckDelta = FRotator(TotalPitch * 0.35f, TotalYaw * 0.35f, TotalRoll * 0.35f).Quaternion();

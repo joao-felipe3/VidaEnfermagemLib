@@ -37,6 +37,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt", meta = (ClampMin = "0"))
 	float EngageDistance = 500.0f;
 
+	// Offset no alvo do olhar em cm (ajuste fino no Details; Z > 0 mira mais alto, Z < 0 mais baixo)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
+	FVector TargetOffset = FVector::ZeroVector;
+
 	// Offset procedural do braço direito para evitar que a mão penetre na perna na animação Sitted
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
 	FRotator RightArmOffset = FRotator(0.0f, -12.0f, 8.0f);

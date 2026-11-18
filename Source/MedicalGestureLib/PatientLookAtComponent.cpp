@@ -12,808 +12,871 @@
 #include "PatientAnimInstance.h"
 #include "PatientVoiceComponent.h"
 
-namespace
-{
-	void FindPatientMeshes(AActor* Owner, USkeletalMeshComponent*& OutBodyMesh, USkeletalMeshComponent*& OutFaceMesh)
-	{
-		OutBodyMesh = nullptr;
-		OutFaceMesh = nullptr;
+namespace {
+void FindPatientMeshes(AActor *Owner, USkeletalMeshComponent *&OutBodyMesh,
+                       USkeletalMeshComponent *&OutFaceMesh) {
+  OutBodyMesh = nullptr;
+  OutFaceMesh = nullptr;
 
-		if (!Owner)
-		{
-			return;
-		}
+  if (!Owner) {
+    return;
+  }
 
-		// 1. Procura primeiro dentro de ChildActorComponents (ex.: BP_Emanuel dentro de BP_Patient)
-		TArray<UChildActorComponent*> ChildComps;
-		Owner->GetComponents<UChildActorComponent>(ChildComps);
-		for (UChildActorComponent* ChildComp : ChildComps)
-		{
-			if (!ChildComp)
-			{
-				continue;
-			}
-			AActor* ChildActor = ChildComp->GetChildActor();
-			if (!ChildActor)
-			{
-				continue;
-			}
+  // 1. Procura primeiro dentro de ChildActorComponents (ex.: BP_Emanuel dentro
+  // de BP_Patient)
+  TArray<UChildActorComponent *> ChildComps;
+  Owner->GetComponents<UChildActorComponent>(ChildComps);
+  for (UChildActorComponent *ChildComp : ChildComps) {
+    if (!ChildComp) {
+      continue;
+    }
+    AActor *ChildActor = ChildComp->GetChildActor();
+    if (!ChildActor) {
+      continue;
+    }
 
-			TArray<USkeletalMeshComponent*> SkelComps;
-			ChildActor->GetComponents<USkeletalMeshComponent>(SkelComps);
-			for (USkeletalMeshComponent* Skel : SkelComps)
-			{
-				if (!Skel)
-				{
-					continue;
-				}
-				const FString CompName = Skel->GetName().ToLower();
-				const FString AssetName = Skel->GetSkeletalMeshAsset() ? Skel->GetSkeletalMeshAsset()->GetName().ToLower() : FString();
+    TArray<USkeletalMeshComponent *> SkelComps;
+    ChildActor->GetComponents<USkeletalMeshComponent>(SkelComps);
+    for (USkeletalMeshComponent *Skel : SkelComps) {
+      if (!Skel) {
+        continue;
+      }
+      const FString CompName = Skel->GetName().ToLower();
+      const FString AssetName =
+          Skel->GetSkeletalMeshAsset()
+              ? Skel->GetSkeletalMeshAsset()->GetName().ToLower()
+              : FString();
 
-				if (CompName.Contains(TEXT("face")) || AssetName.Contains(TEXT("face")))
-				{
-					OutFaceMesh = Skel;
-				}
-				else if (CompName.Contains(TEXT("body")) || AssetName.Contains(TEXT("body")))
-				{
-					OutBodyMesh = Skel;
-				}
-			}
+      if (CompName.Contains(TEXT("face")) || AssetName.Contains(TEXT("face"))) {
+        OutFaceMesh = Skel;
+      } else if (CompName.Contains(TEXT("body")) ||
+                 AssetName.Contains(TEXT("body"))) {
+        OutBodyMesh = Skel;
+      }
+    }
 
-			if (OutFaceMesh && !OutBodyMesh)
-			{
-				for (USkeletalMeshComponent* Skel : SkelComps)
-				{
-					if (Skel && Skel != OutFaceMesh)
-					{
-						OutBodyMesh = Skel;
-						break;
-					}
-				}
-			}
-		}
+    if (OutFaceMesh && !OutBodyMesh) {
+      for (USkeletalMeshComponent *Skel : SkelComps) {
+        if (Skel && Skel != OutFaceMesh) {
+          OutBodyMesh = Skel;
+          break;
+        }
+      }
+    }
+  }
 
-		// 2. Se não achou Face ou Body no ChildActor, busca no próprio Owner (ex.: Remy)
-		if (!OutBodyMesh)
-		{
-			TArray<USkeletalMeshComponent*> OwnerSkelComps;
-			Owner->GetComponents<USkeletalMeshComponent>(OwnerSkelComps);
-			for (USkeletalMeshComponent* Skel : OwnerSkelComps)
-			{
-				if (!Skel)
-				{
-					continue;
-				}
-				const FString CompName = Skel->GetName().ToLower();
-				if (CompName.Contains(TEXT("body")))
-				{
-					OutBodyMesh = Skel;
-					break;
-				}
-			}
-			if (!OutBodyMesh && OwnerSkelComps.Num() > 0)
-			{
-				OutBodyMesh = OwnerSkelComps[0];
-			}
-		}
+  // 2. Se não achou Face ou Body no ChildActor, busca no próprio Owner (ex.:
+  // Remy)
+  if (!OutBodyMesh) {
+    TArray<USkeletalMeshComponent *> OwnerSkelComps;
+    Owner->GetComponents<USkeletalMeshComponent>(OwnerSkelComps);
+    for (USkeletalMeshComponent *Skel : OwnerSkelComps) {
+      if (!Skel) {
+        continue;
+      }
+      const FString CompName = Skel->GetName().ToLower();
+      if (CompName.Contains(TEXT("body"))) {
+        OutBodyMesh = Skel;
+        break;
+      }
+    }
+    if (!OutBodyMesh && OwnerSkelComps.Num() > 0) {
+      OutBodyMesh = OwnerSkelComps[0];
+    }
+  }
 
-		if (!OutFaceMesh)
-		{
-			OutFaceMesh = OutBodyMesh;
-		}
-	}
-
-	void SetFaceValue(USkeletalMeshComponent* InMesh, std::initializer_list<FName> Names, float Value)
-	{
-		if (!InMesh)
-		{
-			return;
-		}
-
-		// 1. MetaHuman Animation Curves (LOD 0, 1, 2, 3 - RigLogic) no AnimInstance principal
-		if (UAnimInstance* AnimInst = InMesh->GetAnimInstance())
-		{
-			for (const FName& Name : Names)
-			{
-				if (!Name.IsNone())
-				{
-					AnimInst->AddCurveValue(Name, Value, true, true);
-					AnimInst->OverrideCurveValue(Name, Value);
-				}
-			}
-		}
-
-		// 1b. MetaHuman Animation Curves no PostProcess AnimInstance (onde o RigLogic avalia)
-		if (UAnimInstance* PostInst = InMesh->GetPostProcessInstance())
-		{
-			for (const FName& Name : Names)
-			{
-				if (!Name.IsNone())
-				{
-					PostInst->AddCurveValue(Name, Value, true, true);
-					PostInst->OverrideCurveValue(Name, Value);
-				}
-			}
-		}
-
-		// 2. Direct Morph Targets (LOD 0 and legacy meshes like Remy)
-		for (const FName& Name : Names)
-		{
-			if (!Name.IsNone())
-			{
-				InMesh->SetMorphTarget(Name, Value);
-			}
-		}
-	}
+  if (!OutFaceMesh) {
+    OutFaceMesh = OutBodyMesh;
+  }
 }
 
-UPatientLookAtComponent::UPatientLookAtComponent()
-{
-	PrimaryComponentTick.bCanEverTick = true;
-	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+void SetFaceValue(USkeletalMeshComponent *InMesh,
+                  std::initializer_list<FName> Names, float Value) {
+  if (!InMesh) {
+    return;
+  }
+
+  // 1. MetaHuman Animation Curves (LOD 0, 1, 2, 3 - RigLogic) no AnimInstance
+  // principal
+  if (UAnimInstance *AnimInst = InMesh->GetAnimInstance()) {
+    for (const FName &Name : Names) {
+      if (!Name.IsNone()) {
+        AnimInst->AddCurveValue(Name, Value, true, true);
+        AnimInst->OverrideCurveValue(Name, Value);
+      }
+    }
+  }
+
+  // 1b. MetaHuman Animation Curves no PostProcess AnimInstance (onde o RigLogic
+  // avalia)
+  if (UAnimInstance *PostInst = InMesh->GetPostProcessInstance()) {
+    for (const FName &Name : Names) {
+      if (!Name.IsNone()) {
+        PostInst->AddCurveValue(Name, Value, true, true);
+        PostInst->OverrideCurveValue(Name, Value);
+      }
+    }
+  }
+
+  // 2. Direct Morph Targets (LOD 0 and legacy meshes like Remy)
+  for (const FName &Name : Names) {
+    if (!Name.IsNone()) {
+      InMesh->SetMorphTarget(Name, Value);
+    }
+  }
+}
+} // namespace
+
+UPatientLookAtComponent::UPatientLookAtComponent() {
+  PrimaryComponentTick.bCanEverTick = true;
+  PrimaryComponentTick.TickGroup = TG_PrePhysics;
 }
 
-void UPatientLookAtComponent::EnsureInitialized()
-{
-	if (Mesh.IsValid() && FaceMesh.IsValid() && AnimInstance.IsValid() && (FaceAnimInstance.IsValid() || FaceMesh == Mesh))
-	{
-		if (!FaceMesh->GetName().Contains(TEXT("remy")))
-		{
-			return;
-		}
-	}
+void UPatientLookAtComponent::EnsureInitialized() {
+  if (Mesh.IsValid() && FaceMesh.IsValid() && AnimInstance.IsValid() &&
+      (FaceAnimInstance.IsValid() || FaceMesh == Mesh)) {
+    if (!FaceMesh->GetName().Contains(TEXT("remy"))) {
+      return;
+    }
+  }
 
-	AActor* Owner = GetOwner();
-	if (!Owner)
-	{
-		return;
-	}
+  AActor *Owner = GetOwner();
+  if (!Owner) {
+    return;
+  }
 
-	USkeletalMeshComponent* FoundBody = nullptr;
-	USkeletalMeshComponent* FoundFace = nullptr;
-	FindPatientMeshes(Owner, FoundBody, FoundFace);
+  USkeletalMeshComponent *FoundBody = nullptr;
+  USkeletalMeshComponent *FoundFace = nullptr;
+  FindPatientMeshes(Owner, FoundBody, FoundFace);
 
-	if (FoundBody)
-	{
-		Mesh = FoundBody;
-	}
-	if (FoundFace)
-	{
-		FaceMesh = FoundFace;
-		// Força LOD 0 para renderizar expressões faciais completas em alta fidelidade com RigLogic ativo
-		FaceMesh->SetForcedLOD(1);
-		FaceMesh->SetDisablePostProcessBlueprint(false);
+  if (FoundBody) {
+    Mesh = FoundBody;
+  }
+  if (FoundFace) {
+    FaceMesh = FoundFace;
+    // Força LOD 0 para renderizar expressões faciais completas em alta
+    // fidelidade com RigLogic ativo
+    FaceMesh->SetForcedLOD(1);
+    FaceMesh->SetDisablePostProcessBlueprint(false);
 
-		if (Mesh.IsValid())
-		{
-			FaceMesh->AddTickPrerequisiteComponent(Mesh.Get());
-		}
+    if (Mesh.IsValid()) {
+      FaceMesh->AddTickPrerequisiteComponent(Mesh.Get());
+    }
 
-		// Configura UPatientAnimInstance no FaceMesh para alimentar diretamente o RigLogic (Face_PostProcess_AnimBP)
-		if (!FaceAnimInstance.IsValid() || FaceAnimInstance->GetSkelMeshComponent() != FaceMesh.Get())
-		{
-			FaceMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-			FaceMesh->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
-			FaceAnimInstance = Cast<UPatientAnimInstance>(FaceMesh->GetAnimInstance());
-			if (FaceAnimInstance.IsValid())
-			{
-				FaceAnimInstance->bIsFaceInstance = true;
-				FaceAnimInstance->SourceMesh = Mesh.Get();
-				FaceAnimInstance->MaxEyeYaw = MaxEyeYaw;
-				FaceAnimInstance->MaxEyePitch = MaxEyePitch;
-			}
-		}
+    // Configura UPatientAnimInstance no FaceMesh para alimentar diretamente o
+    // RigLogic (Face_PostProcess_AnimBP)
+    if (!FaceAnimInstance.IsValid() ||
+        FaceAnimInstance->GetSkelMeshComponent() != FaceMesh.Get()) {
+      FaceMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+      FaceMesh->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
+      FaceAnimInstance =
+          Cast<UPatientAnimInstance>(FaceMesh->GetAnimInstance());
+      if (FaceAnimInstance.IsValid()) {
+        FaceAnimInstance->bIsFaceInstance = true;
+        FaceAnimInstance->SourceMesh = Mesh.Get();
+        FaceAnimInstance->MaxEyeYaw = MaxEyeYaw;
+        FaceAnimInstance->MaxEyePitch = MaxEyePitch;
+      }
+    }
 
-		if (!FaceMesh->GetPostProcessInstance())
-		{
-			FaceMesh->InitAnim(true);
-		}
-	}
-	if (FaceAnimInstance.IsValid() && Mesh.IsValid())
-	{
-		FaceAnimInstance->SourceMesh = Mesh.Get();
-	}
-	if (!Voice.IsValid())
-	{
-		Voice = Owner->FindComponentByClass<UPatientVoiceComponent>();
-	}
-	if (Voice.IsValid() && FaceMesh.IsValid())
-	{
-		Voice->SetPatientMesh(FaceMesh.Get());
-	}
+    if (!FaceMesh->GetPostProcessInstance()) {
+      FaceMesh->InitAnim(true);
+    }
+  }
+  if (FaceAnimInstance.IsValid() && Mesh.IsValid()) {
+    FaceAnimInstance->SourceMesh = Mesh.Get();
+  }
+  if (!Voice.IsValid()) {
+    Voice = Owner->FindComponentByClass<UPatientVoiceComponent>();
+  }
+  if (Voice.IsValid() && FaceMesh.IsValid()) {
+    Voice->SetPatientMesh(FaceMesh.Get());
+  }
 
-	USkeletalMeshComponent* MeshComponent = Mesh.Get();
-	if (!MeshComponent)
-	{
-		return;
-	}
+  USkeletalMeshComponent *MeshComponent = Mesh.Get();
+  if (!MeshComponent) {
+    return;
+  }
 
-	if (AnimInstance.IsValid() && AnimInstance->GetSkelMeshComponent() != MeshComponent)
-	{
-		AnimInstance = nullptr;
-	}
+  if (AnimInstance.IsValid() &&
+      AnimInstance->GetSkelMeshComponent() != MeshComponent) {
+    AnimInstance = nullptr;
+  }
 
-	if (!AnimInstance.IsValid())
-	{
-		UAnimSequenceBase* Pose = BasePose;
-		if (!Pose && MeshComponent->GetAnimationMode() == EAnimationMode::AnimationSingleNode)
-		{
-			Pose = Cast<UAnimSequenceBase>(MeshComponent->AnimationData.AnimToPlay);
-		}
-		if (Pose)
-		{
-			MeshComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-			MeshComponent->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
-			UPatientAnimInstance* Instance = Cast<UPatientAnimInstance>(MeshComponent->GetAnimInstance());
-			if (Instance)
-			{
-				Instance->BasePose = Pose;
-				Instance->ArmOverlayPose = ArmOverlayPose;
-				Instance->MaxHeadYaw = MaxHeadYaw;
-				Instance->MaxHeadPitch = MaxHeadPitch;
-				Instance->MaxEyeYaw = MaxEyeYaw;
-				Instance->MaxEyePitch = MaxEyePitch;
-				Instance->HeadSpeed = HeadSpeed;
-				Instance->RightArmOffset = RightArmOffset;
-				Instance->RightForeArmOffset = RightForeArmOffset;
-				AnimInstance = Instance;
+  if (!AnimInstance.IsValid()) {
+    UAnimSequenceBase *Pose = BasePose;
+    if (!Pose && MeshComponent->GetAnimationMode() ==
+                     EAnimationMode::AnimationSingleNode) {
+      Pose = Cast<UAnimSequenceBase>(MeshComponent->AnimationData.AnimToPlay);
+    }
+    if (Pose) {
+      MeshComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+      MeshComponent->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
+      UPatientAnimInstance *Instance =
+          Cast<UPatientAnimInstance>(MeshComponent->GetAnimInstance());
+      if (Instance) {
+        Instance->BasePose = Pose;
+        Instance->ArmOverlayPose = ArmOverlayPose;
+        Instance->MaxHeadYaw = MaxHeadYaw;
+        Instance->MaxHeadPitch = MaxHeadPitch;
+        Instance->MaxEyeYaw = MaxEyeYaw;
+        Instance->MaxEyePitch = MaxEyePitch;
+        Instance->HeadSpeed = HeadSpeed;
+        Instance->RightArmOffset = RightArmOffset;
+        Instance->RightForeArmOffset = RightForeArmOffset;
+        AnimInstance = Instance;
 
-				UE_LOG(LogTemp, Warning, TEXT("PatientLookAt: Inicializado com sucesso no Body '%s' (BasePose: %s, ArmOverlay: %s), Face: '%s'"),
-					*MeshComponent->GetName(), *Pose->GetName(), ArmOverlayPose ? *ArmOverlayPose->GetName() : TEXT("Nenhum"),
-					FaceMesh.IsValid() ? *FaceMesh->GetName() : TEXT("Nenhum"));
-			}
-		}
-	}
+        UE_LOG(LogTemp, Warning,
+               TEXT("PatientLookAt: Inicializado com sucesso no Body '%s' "
+                    "(BasePose: %s, ArmOverlay: %s), Face: '%s'"),
+               *MeshComponent->GetName(), *Pose->GetName(),
+               ArmOverlayPose ? *ArmOverlayPose->GetName() : TEXT("Nenhum"),
+               FaceMesh.IsValid() ? *FaceMesh->GetName() : TEXT("Nenhum"));
+      }
+    }
+  }
 }
 
-void UPatientLookAtComponent::BeginPlay()
-{
-	Super::BeginPlay();
-	EnsureInitialized();
+void UPatientLookAtComponent::BeginPlay() {
+  Super::BeginPlay();
+  EnsureInitialized();
 }
 
-void UPatientLookAtComponent::SetLookOverride(bool bEnable, bool bLook)
-{
-	bOverride = bEnable;
-	bOverrideLook = bLook;
+void UPatientLookAtComponent::SetLookOverride(bool bEnable, bool bLook) {
+  bOverride = bEnable;
+  bOverrideLook = bLook;
 }
 
-void UPatientLookAtComponent::SetLookTarget(FVector WorldLocation)
-{
-	CustomTarget = WorldLocation;
+void UPatientLookAtComponent::SetLookTarget(FVector WorldLocation) {
+  CustomTarget = WorldLocation;
 }
 
-void UPatientLookAtComponent::SetExpression(float InSmile, float InBrowUp, float InBrowDown, float Duration)
-{
-	ForcedExpression = FVector(InSmile, InBrowUp, InBrowDown);
-	ExpressionTime = Duration;
+void UPatientLookAtComponent::SetExpression(float InSmile, float InBrowUp,
+                                            float InBrowDown, float Duration) {
+  ForcedExpression = FVector(InSmile, InBrowUp, InBrowDown);
+  ExpressionTime = Duration;
 }
 
-void UPatientLookAtComponent::SetClinicalReaction(float InPain, float InConcern, float InHesitation, float Duration)
-{
-	ForcedPain = FMath::Clamp(InPain, 0.0f, 1.0f);
-	ForcedConcern = FMath::Clamp(InConcern, 0.0f, 1.0f);
-	ForcedHesitation = FMath::Clamp(InHesitation, 0.0f, 1.0f);
-	ClinicalReactionTime = Duration;
+void UPatientLookAtComponent::SetClinicalReaction(float InPain, float InConcern,
+                                                  float InHesitation,
+                                                  float Duration) {
+  ForcedPain = FMath::Clamp(InPain, 0.0f, 1.0f);
+  ForcedConcern = FMath::Clamp(InConcern, 0.0f, 1.0f);
+  ForcedHesitation = FMath::Clamp(InHesitation, 0.0f, 1.0f);
+  ClinicalReactionTime = Duration;
 }
 
-void UPatientLookAtComponent::Blink()
-{
-	if (BlinkTime < 0.0f)
-	{
-		BlinkTime = 0.0f;
-	}
+void UPatientLookAtComponent::Blink() {
+  if (BlinkTime < 0.0f) {
+    BlinkTime = 0.0f;
+  }
 }
 
-void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float Speech)
-{
-	USkeletalMeshComponent* TargetFace = FaceMesh.IsValid() ? FaceMesh.Get() : Mesh.Get();
-	if (!TargetFace)
-	{
-		return;
-	}
-	const float Now = GetWorld()->GetTimeSeconds();
+void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
+                                         float Speech) {
+  USkeletalMeshComponent *TargetFace =
+      FaceMesh.IsValid() ? FaceMesh.Get() : Mesh.Get();
+  if (!TargetFace) {
+    return;
+  }
+  const float Now = GetWorld()->GetTimeSeconds();
 
-	// Disparo de piscada orgânica no início de uma fala (humanos quase sempre piscam ao começar uma oração)
-	if (bSpeaking && !bWasSpeaking && BlinkTime < 0.0f)
-	{
-		Blink();
-	}
-	bWasSpeaking = bSpeaking;
+  // Disparo de piscada orgânica no início de uma fala (humanos quase sempre
+  // piscam ao começar uma oração)
+  if (bSpeaking && !bWasSpeaking && BlinkTime < 0.0f) {
+    Blink();
+  }
+  bWasSpeaking = bSpeaking;
 
-	// Piscada: fecha em 70 ms, segura 30 ms e abre em 130 ms; às vezes pisca duas vezes
-	constexpr float CloseTime = 0.07f, HoldTime = 0.03f, OpenTime = 0.13f;
-	if (BlinkTime < 0.0f && Now >= NextBlink)
-	{
-		Blink();
-	}
-	float BlinkWeight = 0.0f;
-	if (BlinkTime >= 0.0f)
-	{
-		BlinkTime += DeltaTime;
-		if (BlinkTime < CloseTime)
-		{
-			BlinkWeight = BlinkTime / CloseTime;
-		}
-		else if (BlinkTime < CloseTime + HoldTime)
-		{
-			BlinkWeight = 1.0f;
-		}
-		else if (BlinkTime < CloseTime + HoldTime + OpenTime)
-		{
-			BlinkWeight = 1.0f - (BlinkTime - CloseTime - HoldTime) / OpenTime;
-		}
-		else
-		{
-			BlinkTime = -1.0f;
-			if (!bDoubleBlink && FMath::FRand() < 0.15f)
-			{
-				bDoubleBlink = true;
-				NextBlink = Now + 0.12f;
-			}
-			else
-			{
-				bDoubleBlink = false;
-				const float IntervalMin = bSpeaking ? BlinkInterval.X * 0.70f : BlinkInterval.X;
-				const float IntervalMax = bSpeaking ? BlinkInterval.Y * 0.85f : BlinkInterval.Y;
-				NextBlink = Now + FMath::FRandRange(IntervalMin, IntervalMax);
-			}
-		}
-	}
-	BlinkWeight = FMath::SmoothStep(0.0f, 1.0f, BlinkWeight);
+  // Piscada: fecha em 70 ms, segura 30 ms e abre em 130 ms; às vezes pisca duas
+  // vezes
+  constexpr float CloseTime = 0.07f, HoldTime = 0.03f, OpenTime = 0.13f;
+  if (BlinkTime < 0.0f && Now >= NextBlink) {
+    Blink();
+  }
+  float BlinkWeight = 0.0f;
+  if (BlinkTime >= 0.0f) {
+    BlinkTime += DeltaTime;
+    if (BlinkTime < CloseTime) {
+      BlinkWeight = BlinkTime / CloseTime;
+    } else if (BlinkTime < CloseTime + HoldTime) {
+      BlinkWeight = 1.0f;
+    } else if (BlinkTime < CloseTime + HoldTime + OpenTime) {
+      BlinkWeight = 1.0f - (BlinkTime - CloseTime - HoldTime) / OpenTime;
+    } else {
+      BlinkTime = -1.0f;
+      if (!bDoubleBlink && FMath::FRand() < 0.15f) {
+        bDoubleBlink = true;
+        NextBlink = Now + 0.12f;
+      } else {
+        bDoubleBlink = false;
+        const float IntervalMin =
+            bSpeaking ? BlinkInterval.X * 0.70f : BlinkInterval.X;
+        const float IntervalMax =
+            bSpeaking ? BlinkInterval.Y * 0.85f : BlinkInterval.Y;
+        NextBlink = Now + FMath::FRandRange(IntervalMin, IntervalMax);
+      }
+    }
+  }
+  BlinkWeight = FMath::SmoothStep(0.0f, 1.0f, BlinkWeight);
 
-	// Atividade de fala: transição suave entre estado de escuta e modo de conversação ativa
-	SpeechActivity = FMath::FInterpTo(SpeechActivity, bSpeaking ? 1.0f : 0.0f, DeltaTime, 4.0f);
+  // Atividade de fala: transição suave entre estado de escuta e modo de
+  // conversação ativa
+  SpeechActivity = FMath::FInterpTo(SpeechActivity, bSpeaking ? 1.0f : 0.0f,
+                                    DeltaTime, 4.0f);
 
-	// Picos de ênfase na fala (prosódia) baseados na abertura da boca / energia sonora
-	const float SpeechInput = bSpeaking ? FMath::Clamp(Speech * 1.2f, 0.0f, 1.0f) : 0.0f;
-	SpeechPeak = FMath::Max(SpeechPeak - DeltaTime * 2.5f, SpeechInput);
+  // Picos de ênfase na fala (prosódia) baseados na abertura da boca / energia
+  // sonora
+  const float SpeechInput =
+      bSpeaking ? FMath::Clamp(Speech * 1.2f, 0.0f, 1.0f) : 0.0f;
+  SpeechPeak = FMath::Max(SpeechPeak - DeltaTime * 2.5f, SpeechInput);
 
-	// Ciclo de respiração e micro-movimentos orgânicos (o paciente está vivo e respira o tempo todo)
-	const float BreathCycle = FMath::Sin(Now * 1.5f);
-	const float BreathMicroSmile = 0.015f * BreathCycle;
-	const float BreathMicroConcern = 0.02f * FMath::Sin(Now * 1.5f + 0.8f);
+  // Ciclo de respiração e micro-movimentos orgânicos (o paciente está vivo e
+  // respira o tempo todo)
+  const float BreathCycle = FMath::Sin(Now * 1.5f);
+  const float BreathMicroSmile = 0.015f * BreathCycle;
+  const float BreathMicroConcern = 0.02f * FMath::Sin(Now * 1.5f + 0.8f);
 
-	// Variações de atenção e pensamento a cada 3 a 5 segundos (elimina o efeito de manequim no repouso)
-	const float ThoughtWave = FMath::Sin(Now * 0.43f) * FMath::Cos(Now * 0.27f + 1.2f);
-	const float IdleAttentiveLift = FMath::Clamp(ThoughtWave * 0.15f, 0.0f, 0.20f);
-	const float IdleConcernShift = ThoughtWave * 0.08f;
-	const float IdleSmileShift = ThoughtWave * 0.03f;
+  // Variações de atenção e pensamento a cada 3 a 5 segundos (elimina o efeito
+  // de manequim no repouso)
+  const float ThoughtWave =
+      FMath::Sin(Now * 0.43f) * FMath::Cos(Now * 0.27f + 1.2f);
+  const float IdleAttentiveLift =
+      FMath::Clamp(ThoughtWave * 0.15f, 0.0f, 0.20f);
+  const float IdleConcernShift = ThoughtWave * 0.08f;
+  const float IdleSmileShift = ThoughtWave * 0.03f;
 
-	// Saudação inicial ao ser abordado:
-	// - Sobe nos primeiros 0.6s, mantém sustentado até 2.0s, e transiciona suavemente para o BaseSmile em 3.5s
-	float Greeting = 0.0f;
-	if (GreetTime >= 0.0f)
-	{
-		GreetTime += DeltaTime;
-		if (GreetTime < 0.6f)
-		{
-			Greeting = GreetTime / 0.6f;
-		}
-		else if (GreetTime < 2.0f)
-		{
-			Greeting = 1.0f;
-		}
-		else if (GreetTime < 3.5f)
-		{
-			Greeting = 1.0f - (GreetTime - 2.0f) / 1.5f;
-		}
-		else
-		{
-			Greeting = 0.0f;
-		}
-	}
+  // Saudação inicial ao ser abordado:
+  // - Sobe nos primeiros 0.6s, mantém sustentado até 2.0s, e transiciona
+  // suavemente para o BaseSmile em 3.5s
+  float Greeting = 0.0f;
+  if (GreetTime >= 0.0f) {
+    GreetTime += DeltaTime;
+    if (GreetTime < 0.6f) {
+      Greeting = GreetTime / 0.6f;
+    } else if (GreetTime < 2.0f) {
+      Greeting = 1.0f;
+    } else if (GreetTime < 3.5f) {
+      Greeting = 1.0f - (GreetTime - 2.0f) / 1.5f;
+    } else {
+      Greeting = 0.0f;
+    }
+  }
 
-	// 1. SORRISO E BOCHECHAS (Smile / CheekRaiser):
-	// - Estado normal: repouso sutil e natural (BaseSmile ~ 0.08, lábios selados), com acolhimento educado ao cumprimentar (Greeting ~ 0.35)
-	// - Falando: bochechas flexionam sutilmente com a articulação (+0.10*Speech + 0.08*SpeechPeak)
-	const float RestSmile = Engagement * (BaseSmile + IdleSmileShift) + BreathMicroSmile + GreetingSmile * Greeting;
-	const float SpeechSmileMod = 0.10f * Speech + 0.08f * SpeechPeak;
-	float WantedSmile = FMath::Clamp(RestSmile + SpeechActivity * SpeechSmileMod, 0.0f, 0.40f);
+  // 1. SORRISO E BOCHECHAS (Smile / CheekRaiser):
+  // - Estado normal: repouso sutil e natural (BaseSmile ~ 0.08, lábios
+  // selados), com acolhimento educado ao cumprimentar (Greeting ~ 0.35)
+  // - Falando: bochechas flexionam sutilmente com a articulação (+0.10*Speech +
+  // 0.08*SpeechPeak)
+  const float RestSmile = Engagement * (BaseSmile + IdleSmileShift) +
+                          BreathMicroSmile + GreetingSmile * Greeting;
+  const float SpeechSmileMod = 0.10f * Speech + 0.08f * SpeechPeak;
+  float WantedSmile =
+      FMath::Clamp(RestSmile + SpeechActivity * SpeechSmileMod, 0.0f, 0.40f);
 
-	// 2. SOBRANCELHAS ERGUIDAS (BrowUp):
-	// - Estado normal: sobrancelhas relaxadas no repouso com micro-elevação atenta viva (ThoughtWave)
-	// - Saudação: arqueamento caloroso e acolhedor (0.42 * Greeting)
-	// - Falando: acentuação conversacional elegante e legível (0.22*SpeechActivity + SpeechBrowRaise*SpeechPeak)
-	const float IdleBrowUp = FMath::Max(IdleAttentiveLift, 0.42f * Greeting);
-	const float SpeechBrowUp = 0.22f * SpeechActivity + (SpeechBrowRaise * 0.90f) * SpeechPeak + 0.08f * FMath::Sin(Now * 3.5f) * Speech;
-	float WantedBrowUp = FMath::Clamp(FMath::Max(IdleBrowUp, SpeechBrowUp), 0.0f, 0.70f);
+  // 2. SOBRANCELHAS ERGUIDAS (BrowUp):
+  // - Estado normal: sobrancelhas relaxadas no repouso com micro-elevação
+  // atenta viva (ThoughtWave)
+  // - Saudação: arqueamento caloroso e acolhedor (0.42 * Greeting)
+  // - Falando: acentuação conversacional elegante e legível
+  // (0.22*SpeechActivity + SpeechBrowRaise*SpeechPeak)
+  const float IdleBrowUp = FMath::Max(IdleAttentiveLift, 0.42f * Greeting);
+  const float SpeechBrowUp = 0.22f * SpeechActivity +
+                             (SpeechBrowRaise * 0.90f) * SpeechPeak +
+                             0.08f * FMath::Sin(Now * 3.5f) * Speech;
+  float WantedBrowUp =
+      FMath::Clamp(FMath::Max(IdleBrowUp, SpeechBrowUp), 0.0f, 0.70f);
 
-	// 3. PREOCUPAÇÃO / CONCENTRAÇÃO (BrowDown):
-	// - Estado normal: leve concentração médica de fundo
-	// - Ao sorrir ou cumprimentar: o músculo corrugador relaxa organicamente
-	const float BaseConcernAdjusted = BaseConcern + BreathMicroConcern + IdleConcernShift;
-	const float SpeakingConcernRelief = 0.12f * SpeechPeak;
-	const float SmileConcernRelief = 0.28f * WantedSmile;
-	float WantedBrowDown = FMath::Clamp((BaseConcernAdjusted - SpeakingConcernRelief - SmileConcernRelief) * (1.0f - 0.35f * Greeting), 0.0f, 0.65f);
+  // 3. PREOCUPAÇÃO / CONCENTRAÇÃO (BrowDown):
+  // - Estado normal: leve concentração médica de fundo
+  // - Ao sorrir ou cumprimentar: o músculo corrugador relaxa organicamente
+  const float BaseConcernAdjusted =
+      BaseConcern + BreathMicroConcern + IdleConcernShift;
+  const float SpeakingConcernRelief = 0.12f * SpeechPeak;
+  const float SmileConcernRelief = 0.28f * WantedSmile;
+  float WantedBrowDown = FMath::Clamp(
+      (BaseConcernAdjusted - SpeakingConcernRelief - SmileConcernRelief) *
+          (1.0f - 0.35f * Greeting),
+      0.0f, 0.65f);
 
-	if (ExpressionTime > 0.0f)
-	{
-		ExpressionTime -= DeltaTime;
-		WantedSmile = ForcedExpression.X;
-		WantedBrowUp = ForcedExpression.Y;
-		WantedBrowDown = ForcedExpression.Z;
-	}
+  if (ExpressionTime > 0.0f) {
+    ExpressionTime -= DeltaTime;
+    WantedSmile = ForcedExpression.X;
+    WantedBrowUp = ForcedExpression.Y;
+    WantedBrowDown = ForcedExpression.Z;
+  }
 
-	Smile = FMath::FInterpTo(Smile, WantedSmile, DeltaTime, 5.0f);
-	BrowUp = FMath::FInterpTo(BrowUp, WantedBrowUp, DeltaTime, 8.0f);
-	BrowDown = FMath::FInterpTo(BrowDown, WantedBrowDown, DeltaTime, 4.0f);
+  Smile = FMath::FInterpTo(Smile, WantedSmile, DeltaTime, 5.0f);
+  BrowUp = FMath::FInterpTo(BrowUp, WantedBrowUp, DeltaTime, 8.0f);
+  BrowDown = FMath::FInterpTo(BrowDown, WantedBrowDown, DeltaTime, 4.0f);
 
-	// 4. CONTRAÇÃO OCULAR / SQUINT (AU6 Cheek Raiser + AU7 Lid Tightener):
-	// - Tônus de atenção vivo de fundo (elimina o efeito de manequim estático e olhar esbugalhado)
-	const float BaseAttentiveSquint = Engagement * (0.12f + IdleAttentiveLift * 0.35f);
-	// - Sorriso Duchenne autêntico nos cantos dos olhos
-	const float SmileDuchenneSquint = Smile * 0.45f;
-	// - Expressividade dinâmica de fala (a musculatura periocular flexiona com a ênfase silábica)
-	const float SpeechSquint = 0.16f * SpeechActivity + 0.32f * SpeechPeak;
-	// - Concentração / preocupação clínica
-	const float ConcernSquint = BrowDown * 0.25f;
+  // 4. CONTRAÇÃO OCULAR / SQUINT (AU6 Cheek Raiser + AU7 Lid Tightener):
+  // - Tônus de atenção vivo de fundo (elimina o efeito de manequim estático e
+  // olhar esbugalhado)
+  const float BaseAttentiveSquint =
+      Engagement * (0.12f + IdleAttentiveLift * 0.35f);
+  // - Sorriso Duchenne autêntico nos cantos dos olhos
+  const float SmileDuchenneSquint = Smile * 0.45f;
+  // - Expressividade dinâmica de fala (a musculatura periocular flexiona com a
+  // ênfase silábica)
+  const float SpeechSquint = 0.16f * SpeechActivity + 0.32f * SpeechPeak;
+  // - Concentração / preocupação clínica
+  const float ConcernSquint = BrowDown * 0.25f;
 
-	const float WantedSquint = FMath::Clamp(BaseAttentiveSquint + SmileDuchenneSquint + SpeechSquint + ConcernSquint, 0.0f, 0.85f);
-	Squint = FMath::FInterpTo(Squint, WantedSquint, DeltaTime, 6.0f);
+  const float WantedSquint = FMath::Clamp(
+      BaseAttentiveSquint + SmileDuchenneSquint + SpeechSquint + ConcernSquint,
+      0.0f, 0.85f);
+  Squint = FMath::FInterpTo(Squint, WantedSquint, DeltaTime, 6.0f);
 
-	// 5. ATUALIZAÇÃO DAS REAÇÕES CLÍNICAS (DOR, PREOCUPAÇÃO, HESITAÇÃO)
-	if (ClinicalReactionTime > 0.0f)
-	{
-		ClinicalReactionTime -= DeltaTime;
-	}
-	else
-	{
-		ForcedPain = FMath::FInterpTo(ForcedPain, 0.0f, DeltaTime, 3.0f);
-		ForcedConcern = FMath::FInterpTo(ForcedConcern, 0.0f, DeltaTime, 3.0f);
-		ForcedHesitation = FMath::FInterpTo(ForcedHesitation, 0.0f, DeltaTime, 3.0f);
-	}
+  // 5. ATUALIZAÇÃO DAS REAÇÕES CLÍNICAS (DOR, PREOCUPAÇÃO, HESITAÇÃO)
+  if (ClinicalReactionTime > 0.0f) {
+    ClinicalReactionTime -= DeltaTime;
+  } else {
+    ForcedPain = FMath::FInterpTo(ForcedPain, 0.0f, DeltaTime, 3.0f);
+    ForcedConcern = FMath::FInterpTo(ForcedConcern, 0.0f, DeltaTime, 3.0f);
+    ForcedHesitation =
+        FMath::FInterpTo(ForcedHesitation, 0.0f, DeltaTime, 3.0f);
+  }
 
-	// 6. SOBRANCELHA MEDIAL / BROW INNER UP (AU1 Frontalis pars medialis):
-	// - Elevação da ponta interna: vulnerabilidade, preocupação clínica, empatia ou dor
-	const float IdleBrowInnerUp = 0.50f * BaseConcernAdjusted + 0.35f * IdleAttentiveLift;
-	const float SpeechBrowInnerUp = 0.12f * SpeechActivity + 0.18f * SpeechPeak;
-	const float ClinicalBrowInnerUp = 0.85f * ForcedConcern + 0.45f * ForcedPain;
-	const float WantedBrowInnerUp = FMath::Clamp(FMath::Max(IdleBrowInnerUp, SpeechBrowInnerUp) + ClinicalBrowInnerUp, 0.0f, 0.90f);
+  // 6. SOBRANCELHA MEDIAL / BROW INNER UP (AU1 Frontalis pars medialis):
+  // - Elevação da ponta interna: vulnerabilidade, preocupação clínica, empatia
+  // ou dor
+  const float IdleBrowInnerUp =
+      0.50f * BaseConcernAdjusted + 0.35f * IdleAttentiveLift;
+  const float SpeechBrowInnerUp = 0.12f * SpeechActivity + 0.18f * SpeechPeak;
+  const float ClinicalBrowInnerUp = 0.85f * ForcedConcern + 0.45f * ForcedPain;
+  const float WantedBrowInnerUp = FMath::Clamp(
+      FMath::Max(IdleBrowInnerUp, SpeechBrowInnerUp) + ClinicalBrowInnerUp,
+      0.0f, 0.90f);
 
-	// 7. COMISSURA LABIAL / MOUTH FROWN (AU15 Depressor anguli oris):
-	// - Rebaixamento dos cantos da boca: tristeza, dor, desânimo ou incerteza
-	const float FrownSmileInhibition = FMath::Clamp(1.0f - WantedSmile * 2.2f, 0.0f, 1.0f);
-	const float ClinicalFrown = (0.65f * ForcedPain + 0.45f * ForcedConcern) * FrownSmileInhibition;
-	const float ForcedBrowDownFrown = (ExpressionTime > 0.0f && ForcedExpression.Z > 0.35f) ? (ForcedExpression.Z - 0.35f) * 0.50f : 0.0f;
-	const float WantedMouthFrown = FMath::Clamp(ClinicalFrown + ForcedBrowDownFrown, 0.0f, 0.80f);
+  // 7. COMISSURA LABIAL / MOUTH FROWN (AU15 Depressor anguli oris):
+  // - Rebaixamento dos cantos da boca: tristeza, dor, desânimo ou incerteza
+  const float FrownSmileInhibition =
+      FMath::Clamp(1.0f - WantedSmile * 2.2f, 0.0f, 1.0f);
+  const float ClinicalFrown =
+      (0.65f * ForcedPain + 0.45f * ForcedConcern) * FrownSmileInhibition;
+  const float ForcedBrowDownFrown =
+      (ExpressionTime > 0.0f && ForcedExpression.Z > 0.35f)
+          ? (ForcedExpression.Z - 0.35f) * 0.50f
+          : 0.0f;
+  const float WantedMouthFrown =
+      FMath::Clamp(ClinicalFrown + ForcedBrowDownFrown, 0.0f, 0.80f);
 
-	// 8. ENRUGAMENTO NASAL / NOSE WRINKLE (AU9 Nasalis pars transversa & Procerus):
-	// - Contração patognomônica de dor aguda (ex: punção venosa na coleta) e aversão
-	const float ClinicalNoseWrinkle = 0.85f * ForcedPain;
-	const float CorrugatorNoseSynergy = (WantedBrowDown > 0.45f) ? (WantedBrowDown - 0.45f) * 0.35f : 0.0f;
-	const float WantedNoseWrinkle = FMath::Clamp(ClinicalNoseWrinkle + CorrugatorNoseSynergy, 0.0f, 0.90f);
+  // 8. ENRUGAMENTO NASAL / NOSE WRINKLE (AU9 Nasalis pars transversa &
+  // Procerus):
+  // - Contração patognomônica de dor aguda (ex: punção venosa na coleta) e
+  // aversão
+  const float ClinicalNoseWrinkle = 0.85f * ForcedPain;
+  const float CorrugatorNoseSynergy =
+      (WantedBrowDown > 0.45f) ? (WantedBrowDown - 0.45f) * 0.35f : 0.0f;
+  const float WantedNoseWrinkle =
+      FMath::Clamp(ClinicalNoseWrinkle + CorrugatorNoseSynergy, 0.0f, 0.90f);
 
-	// 9. ELEVAÇÃO DO QUEIXO / CHIN RAISE (AU17 Mentalis):
-	// - Enrugamento do queixo e projeção do lábio inferior: dúvida, hesitação, contenção emocional
-	const float ClinicalChinRaise = 0.80f * ForcedHesitation + 0.25f * ForcedConcern;
-	const float IdleThoughtChin = (ThoughtWave < -0.15f) ? (-ThoughtWave - 0.15f) * 0.25f : 0.0f;
-	const float SpeechChinRaise = 0.10f * SpeechActivity;
-	const float WantedChinRaise = FMath::Clamp(ClinicalChinRaise + IdleThoughtChin + SpeechChinRaise, 0.0f, 0.80f);
+  // 9. ELEVAÇÃO DO QUEIXO / CHIN RAISE (AU17 Mentalis):
+  // - Enrugamento do queixo e projeção do lábio inferior: dúvida, hesitação,
+  // contenção emocional
+  const float ClinicalChinRaise =
+      0.80f * ForcedHesitation + 0.25f * ForcedConcern;
+  const float IdleThoughtChin =
+      (ThoughtWave < -0.15f) ? (-ThoughtWave - 0.15f) * 0.25f : 0.0f;
+  const float SpeechChinRaise = 0.10f * SpeechActivity;
+  const float WantedChinRaise = FMath::Clamp(
+      ClinicalChinRaise + IdleThoughtChin + SpeechChinRaise, 0.0f, 0.80f);
 
-	// 10. COMPRESSÃO DAS BOCHECHAS / CHEEK COMPRESS (AU14 Buccinator & Modiolus):
-	// - Tônus bucal ativo: sustentação do volume orofacial na fala, modíolo no sorriso e tensão na hesitação
-	const float SpeechCheekCompress = 0.28f * SpeechActivity + 0.22f * SpeechPeak;
-	const float ClinicalCheekCompress = 0.50f * ForcedHesitation + 0.30f * ForcedPain;
-	const float SmileCheekCompress = 0.20f * WantedSmile;
-	const float WantedCheekCompress = FMath::Clamp(SpeechCheekCompress + ClinicalCheekCompress + SmileCheekCompress, 0.0f, 0.85f);
+  // 10. COMPRESSÃO DAS BOCHECHAS / CHEEK COMPRESS (AU14 Buccinator & Modiolus):
+  // - Tônus bucal ativo: sustentação do volume orofacial na fala, modíolo no
+  // sorriso e tensão na hesitação
+  const float SpeechCheekCompress = 0.28f * SpeechActivity + 0.22f * SpeechPeak;
+  const float ClinicalCheekCompress =
+      0.50f * ForcedHesitation + 0.30f * ForcedPain;
+  const float SmileCheekCompress = 0.20f * WantedSmile;
+  const float WantedCheekCompress = FMath::Clamp(
+      SpeechCheekCompress + ClinicalCheekCompress + SmileCheekCompress, 0.0f,
+      0.85f);
 
-	BrowInnerUp = FMath::FInterpTo(BrowInnerUp, WantedBrowInnerUp, DeltaTime, 7.0f);
-	MouthFrown = FMath::FInterpTo(MouthFrown, WantedMouthFrown, DeltaTime, 5.0f);
-	NoseWrinkle = FMath::FInterpTo(NoseWrinkle, WantedNoseWrinkle, DeltaTime, 8.0f);
-	ChinRaise = FMath::FInterpTo(ChinRaise, WantedChinRaise, DeltaTime, 6.0f);
-	CheekCompress = FMath::FInterpTo(CheekCompress, WantedCheekCompress, DeltaTime, 6.0f);
+  BrowInnerUp =
+      FMath::FInterpTo(BrowInnerUp, WantedBrowInnerUp, DeltaTime, 7.0f);
+  MouthFrown = FMath::FInterpTo(MouthFrown, WantedMouthFrown, DeltaTime, 5.0f);
+  NoseWrinkle =
+      FMath::FInterpTo(NoseWrinkle, WantedNoseWrinkle, DeltaTime, 8.0f);
+  ChinRaise = FMath::FInterpTo(ChinRaise, WantedChinRaise, DeltaTime, 6.0f);
+  CheekCompress =
+      FMath::FInterpTo(CheekCompress, WantedCheekCompress, DeltaTime, 6.0f);
 
-	// 11. GAZE-EYELID SYNERGY (Inervação óculo-palpebral fisiológica de Hering):
-	// Quando os olhos olham para baixo (NormPitch < 0), a pálpebra superior desce suavemente para acompanhar a córnea
-	// Isso impede 100% de exposição artificial da esclera superior ("olhar arregalado/esbugalhado")
-	float GazeLidFollow = 0.0f;
-	if (const UPatientAnimInstance* Instance = AnimInstance.Get())
-	{
-		const float SafeMaxPitch = FMath::Max(MaxEyePitch, 1.0f);
-		const float NormPitch = FMath::Clamp(Instance->EyePitch / SafeMaxPitch, -1.0f, 1.0f);
-		if (NormPitch < 0.0f)
-		{
-			GazeLidFollow = -NormPitch * 0.22f;
-		}
-	}
-	const float EffectiveBlink = FMath::Clamp(BlinkWeight + GazeLidFollow, 0.0f, 1.0f);
+  // 11. GAZE-EYELID SYNERGY (Inervação óculo-palpebral fisiológica de Hering):
+  // Quando os olhos olham para baixo (NormPitch < 0), a pálpebra superior desce
+  // suavemente para acompanhar a córnea Isso impede 100% de exposição
+  // artificial da esclera superior ("olhar arregalado/esbugalhado")
+  float GazeLidFollow = 0.0f;
+  if (const UPatientAnimInstance *Instance = AnimInstance.Get()) {
+    const float SafeMaxPitch = FMath::Max(MaxEyePitch, 1.0f);
+    const float NormPitch =
+        FMath::Clamp(Instance->EyePitch / SafeMaxPitch, -1.0f, 1.0f);
+    if (NormPitch < 0.0f) {
+      GazeLidFollow = -NormPitch * 0.22f;
+    }
+  }
+  const float EffectiveBlink =
+      FMath::Clamp(BlinkWeight + GazeLidFollow, 0.0f, 1.0f);
 
-	SetFaceValue(TargetFace, {
-		BlinkMorph,
-		TEXT("eyeBlinkL"), TEXT("eyeBlinkR"),
-		TEXT("eye_blink_L"), TEXT("eye_blink_R"),
-		TEXT("head_wm1_blink_L"), TEXT("head_wm1_blink_R"),
-		TEXT("EyeBlinkLeft"), TEXT("EyeBlinkRight"),
-		TEXT("CTRL_expressions_eyeBlinkL"), TEXT("CTRL_expressions_eyeBlinkR"),
-		TEXT("CTRL_L_eye_blink_ty"), TEXT("CTRL_R_eye_blink_ty"),
-		TEXT("CTRL_L_eye_blink"), TEXT("CTRL_R_eye_blink"),
-		TEXT("head_lod0_mesh__eye_blink_L"), TEXT("head_lod0_mesh__eye_blink_R"),
-		TEXT("cartilage_lod0_mesh__eye_blink_L"), TEXT("cartilage_lod0_mesh__eye_blink_R")
-	}, EffectiveBlink);
+  SetFaceValue(
+      TargetFace,
+      {BlinkMorph, TEXT("eyeBlinkL"), TEXT("eyeBlinkR"), TEXT("eye_blink_L"),
+       TEXT("eye_blink_R"), TEXT("head_wm1_blink_L"), TEXT("head_wm1_blink_R"),
+       TEXT("EyeBlinkLeft"), TEXT("EyeBlinkRight"),
+       TEXT("CTRL_expressions_eyeBlinkL"), TEXT("CTRL_expressions_eyeBlinkR"),
+       TEXT("CTRL_L_eye_blink_ty"), TEXT("CTRL_R_eye_blink_ty"),
+       TEXT("CTRL_L_eye_blink"), TEXT("CTRL_R_eye_blink"),
+       TEXT("head_lod0_mesh__eye_blink_L"), TEXT("head_lod0_mesh__eye_blink_R"),
+       TEXT("cartilage_lod0_mesh__eye_blink_L"),
+       TEXT("cartilage_lod0_mesh__eye_blink_R")},
+      EffectiveBlink);
 
-	SetFaceValue(TargetFace, {
-		BrowUpMorph,
-		TEXT("browRaiseOuterL"), TEXT("browRaiseOuterR"),
-		TEXT("brow_raiseOuter_left"), TEXT("brow_raiseOuter_right"),
-		TEXT("brow_raise_L"), TEXT("brow_raise_R"),
-		TEXT("head_wm1_browsRaiseOuter_L"), TEXT("head_wm1_browsRaiseOuter_R"),
-		TEXT("BrowOuterUpLeft"), TEXT("BrowOuterUpRight"),
-		TEXT("CTRL_expressions_browRaiseOuterL"), TEXT("CTRL_expressions_browRaiseOuterR"),
-		TEXT("CTRL_L_brow_raiseOut_ty"), TEXT("CTRL_R_brow_raiseOut_ty"),
-		TEXT("CTRL_L_brow_raiseOut"), TEXT("CTRL_R_brow_raiseOut"),
-		TEXT("head_lod0_mesh__brow_raiseOuter_left"), TEXT("head_lod0_mesh__brow_raiseOuter_right")
-	}, BrowUp);
+  SetFaceValue(
+      TargetFace,
+      {BrowUpMorph, TEXT("browRaiseOuterL"), TEXT("browRaiseOuterR"),
+       TEXT("brow_raiseOuter_left"), TEXT("brow_raiseOuter_right"),
+       TEXT("brow_raise_L"), TEXT("brow_raise_R"),
+       TEXT("head_wm1_browsRaiseOuter_L"), TEXT("head_wm1_browsRaiseOuter_R"),
+       TEXT("BrowOuterUpLeft"), TEXT("BrowOuterUpRight"),
+       TEXT("CTRL_expressions_browRaiseOuterL"),
+       TEXT("CTRL_expressions_browRaiseOuterR"),
+       TEXT("CTRL_L_brow_raiseOut_ty"), TEXT("CTRL_R_brow_raiseOut_ty"),
+       TEXT("CTRL_L_brow_raiseOut"), TEXT("CTRL_R_brow_raiseOut"),
+       TEXT("head_lod0_mesh__brow_raiseOuter_left"),
+       TEXT("head_lod0_mesh__brow_raiseOuter_right")},
+      BrowUp);
 
-	SetFaceValue(TargetFace, {
-		BrowDownMorph,
-		TEXT("browDownL"), TEXT("browDownR"),
-		TEXT("brow_down_L"), TEXT("brow_down_R"),
-		TEXT("head_wm2_browsDown_L"), TEXT("head_wm2_browsDown_R"),
-		TEXT("BrowDownLeft"), TEXT("BrowDownRight"),
-		TEXT("CTRL_expressions_browDownL"), TEXT("CTRL_expressions_browDownR"),
-		TEXT("CTRL_L_brow_down_ty"), TEXT("CTRL_R_brow_down_ty"),
-		TEXT("CTRL_L_brow_down"), TEXT("CTRL_R_brow_down"),
-		TEXT("head_lod0_mesh__brow_down_L"), TEXT("head_lod0_mesh__brow_down_R")
-	}, BrowDown);
+  SetFaceValue(TargetFace,
+               {BrowDownMorph, TEXT("browDownL"), TEXT("browDownR"),
+                TEXT("brow_down_L"), TEXT("brow_down_R"),
+                TEXT("head_wm2_browsDown_L"), TEXT("head_wm2_browsDown_R"),
+                TEXT("BrowDownLeft"), TEXT("BrowDownRight"),
+                TEXT("CTRL_expressions_browDownL"),
+                TEXT("CTRL_expressions_browDownR"), TEXT("CTRL_L_brow_down_ty"),
+                TEXT("CTRL_R_brow_down_ty"), TEXT("CTRL_L_brow_down"),
+                TEXT("CTRL_R_brow_down"), TEXT("head_lod0_mesh__brow_down_L"),
+                TEXT("head_lod0_mesh__brow_down_R")},
+               BrowDown);
 
-	SetFaceValue(TargetFace, {
-		SmileMorph,
-		TEXT("mouthCornerPullL"), TEXT("mouthCornerPullR"),
-		TEXT("mouth_cornerPull_left"), TEXT("mouth_cornerPull_right"),
-		TEXT("head_wm3_smile_L"), TEXT("head_wm3_smile_R"),
-		TEXT("MouthSmileLeft"), TEXT("MouthSmileRight"),
-		TEXT("CTRL_expressions_mouthSmileL"), TEXT("CTRL_expressions_mouthSmileR"),
-		TEXT("CTRL_expressions_mouthCornerPullL"), TEXT("CTRL_expressions_mouthCornerPullR"),
-		TEXT("CTRL_L_mouth_cornerPull_ty"), TEXT("CTRL_R_mouth_cornerPull_ty"),
-		TEXT("CTRL_L_mouth_cornerPull"), TEXT("CTRL_R_mouth_cornerPull"),
-		TEXT("head_lod0_mesh__mouth_cornerPull_left"), TEXT("head_lod0_mesh__mouth_cornerPull_right")
-	}, Smile);
+  SetFaceValue(
+      TargetFace,
+      {SmileMorph, TEXT("mouthCornerPullL"), TEXT("mouthCornerPullR"),
+       TEXT("mouth_cornerPull_left"), TEXT("mouth_cornerPull_right"),
+       TEXT("head_wm3_smile_L"), TEXT("head_wm3_smile_R"),
+       TEXT("MouthSmileLeft"), TEXT("MouthSmileRight"),
+       TEXT("CTRL_expressions_mouthSmileL"),
+       TEXT("CTRL_expressions_mouthSmileR"),
+       TEXT("CTRL_expressions_mouthCornerPullL"),
+       TEXT("CTRL_expressions_mouthCornerPullR"),
+       TEXT("CTRL_L_mouth_cornerPull_ty"), TEXT("CTRL_R_mouth_cornerPull_ty"),
+       TEXT("CTRL_L_mouth_cornerPull"), TEXT("CTRL_R_mouth_cornerPull"),
+       TEXT("head_lod0_mesh__mouth_cornerPull_left"),
+       TEXT("head_lod0_mesh__mouth_cornerPull_right")},
+      Smile);
 
-	SetFaceValue(TargetFace, {
-		SquintMorph,
-		TEXT("eyeSquintInnerL"), TEXT("eyeSquintInnerR"),
-		TEXT("eye_squintInner_L"), TEXT("eye_squintInner_R"),
-		TEXT("head_wm1_squintInner_L"), TEXT("head_wm1_squintInner_R"),
-		TEXT("EyeSquintLeft"), TEXT("EyeSquintRight"),
-		TEXT("CTRL_expressions_eyeSquintInnerL"), TEXT("CTRL_expressions_eyeSquintInnerR"),
-		TEXT("CTRL_L_eye_squintInner_ty"), TEXT("CTRL_R_eye_squintInner_ty"),
-		TEXT("CTRL_L_eye_squintInner"), TEXT("CTRL_R_eye_squintInner"),
-		TEXT("head_lod0_mesh__eye_squintInner_L"), TEXT("head_lod0_mesh__eye_squintInner_R")
-	}, Squint);
+  SetFaceValue(TargetFace,
+               {SquintMorph, TEXT("eyeSquintInnerL"), TEXT("eyeSquintInnerR"),
+                TEXT("eye_squintInner_L"), TEXT("eye_squintInner_R"),
+                TEXT("head_wm1_squintInner_L"), TEXT("head_wm1_squintInner_R"),
+                TEXT("EyeSquintLeft"), TEXT("EyeSquintRight"),
+                TEXT("CTRL_expressions_eyeSquintInnerL"),
+                TEXT("CTRL_expressions_eyeSquintInnerR"),
+                TEXT("CTRL_L_eye_squintInner_ty"),
+                TEXT("CTRL_R_eye_squintInner_ty"),
+                TEXT("CTRL_L_eye_squintInner"), TEXT("CTRL_R_eye_squintInner"),
+                TEXT("head_lod0_mesh__eye_squintInner_L"),
+                TEXT("head_lod0_mesh__eye_squintInner_R")},
+               Squint);
 
-	SetFaceValue(TargetFace, {
-		BrowInnerUpMorph,
-		TEXT("browRaiseInL"), TEXT("browRaiseInR"),
-		TEXT("brow_raiseIn_L"), TEXT("brow_raiseIn_R"),
-		TEXT("head_wm1_browsRaiseInner_L"), TEXT("head_wm1_browsRaiseInner_R"),
-		TEXT("BrowInnerUp"),
-		TEXT("CTRL_expressions_browRaiseInL"), TEXT("CTRL_expressions_browRaiseInR"),
-		TEXT("CTRL_L_brow_raiseIn_ty"), TEXT("CTRL_R_brow_raiseIn_ty"),
-		TEXT("CTRL_L_brow_raiseIn"), TEXT("CTRL_R_brow_raiseIn"),
-		TEXT("head_lod0_mesh__brow_raiseIn_L"), TEXT("head_lod0_mesh__brow_raiseIn_R")
-	}, BrowInnerUp);
+  SetFaceValue(
+      TargetFace,
+      {BrowInnerUpMorph, TEXT("browRaiseInL"), TEXT("browRaiseInR"),
+       TEXT("brow_raiseIn_L"), TEXT("brow_raiseIn_R"),
+       TEXT("head_wm1_browsRaiseInner_L"), TEXT("head_wm1_browsRaiseInner_R"),
+       TEXT("BrowInnerUp"), TEXT("CTRL_expressions_browRaiseInL"),
+       TEXT("CTRL_expressions_browRaiseInR"), TEXT("CTRL_L_brow_raiseIn_ty"),
+       TEXT("CTRL_R_brow_raiseIn_ty"), TEXT("CTRL_L_brow_raiseIn"),
+       TEXT("CTRL_R_brow_raiseIn"), TEXT("head_lod0_mesh__brow_raiseIn_L"),
+       TEXT("head_lod0_mesh__brow_raiseIn_R")},
+      BrowInnerUp);
 
-	SetFaceValue(TargetFace, {
-		MouthFrownMorph,
-		TEXT("mouthCornerDepressL"), TEXT("mouthCornerDepressR"),
-		TEXT("mouth_cornerDepress_L"), TEXT("mouth_cornerDepress_R"),
-		TEXT("MouthFrownLeft"), TEXT("MouthFrownRight"),
-		TEXT("CTRL_expressions_mouthFrownL"), TEXT("CTRL_expressions_mouthFrownR"),
-		TEXT("CTRL_expressions_mouthCornerDepressL"), TEXT("CTRL_expressions_mouthCornerDepressR"),
-		TEXT("CTRL_L_mouth_cornerDepress_ty"), TEXT("CTRL_R_mouth_cornerDepress_ty"),
-		TEXT("CTRL_L_mouth_cornerDepress"), TEXT("CTRL_R_mouth_cornerDepress"),
-		TEXT("head_lod0_mesh__mouth_cornerDepress_L"), TEXT("head_lod0_mesh__mouth_cornerDepress_R")
-	}, MouthFrown);
+  SetFaceValue(TargetFace,
+               {MouthFrownMorph, TEXT("mouthCornerDepressL"),
+                TEXT("mouthCornerDepressR"), TEXT("mouth_cornerDepress_L"),
+                TEXT("mouth_cornerDepress_R"), TEXT("MouthFrownLeft"),
+                TEXT("MouthFrownRight"), TEXT("CTRL_expressions_mouthFrownL"),
+                TEXT("CTRL_expressions_mouthFrownR"),
+                TEXT("CTRL_expressions_mouthCornerDepressL"),
+                TEXT("CTRL_expressions_mouthCornerDepressR"),
+                TEXT("CTRL_L_mouth_cornerDepress_ty"),
+                TEXT("CTRL_R_mouth_cornerDepress_ty"),
+                TEXT("CTRL_L_mouth_cornerDepress"),
+                TEXT("CTRL_R_mouth_cornerDepress"),
+                TEXT("head_lod0_mesh__mouth_cornerDepress_L"),
+                TEXT("head_lod0_mesh__mouth_cornerDepress_R")},
+               MouthFrown);
 
-	SetFaceValue(TargetFace, {
-		NoseWrinkleMorph,
-		TEXT("noseWrinklerL"), TEXT("noseWrinklerR"),
-		TEXT("nose_wrinkle_left"), TEXT("nose_wrinkle_right"),
-		TEXT("NoseSneerLeft"), TEXT("NoseSneerRight"),
-		TEXT("CTRL_expressions_noseWrinkleL"), TEXT("CTRL_expressions_noseWrinkleR"),
-		TEXT("CTRL_L_nose_wrinkleUpper_ty"), TEXT("CTRL_R_nose_wrinkleUpper_ty"),
-		TEXT("CTRL_L_nose_wrinkleUpper"), TEXT("CTRL_R_nose_wrinkleUpper"),
-		TEXT("head_lod0_mesh__nose_wrinkle_left"), TEXT("head_lod0_mesh__nose_wrinkle_right")
-	}, NoseWrinkle);
+  SetFaceValue(
+      TargetFace,
+      {NoseWrinkleMorph, TEXT("noseWrinklerL"), TEXT("noseWrinklerR"),
+       TEXT("nose_wrinkle_left"), TEXT("nose_wrinkle_right"),
+       TEXT("NoseSneerLeft"), TEXT("NoseSneerRight"),
+       TEXT("CTRL_expressions_noseWrinkleL"),
+       TEXT("CTRL_expressions_noseWrinkleR"),
+       TEXT("CTRL_L_nose_wrinkleUpper_ty"), TEXT("CTRL_R_nose_wrinkleUpper_ty"),
+       TEXT("CTRL_L_nose_wrinkleUpper"), TEXT("CTRL_R_nose_wrinkleUpper"),
+       TEXT("head_lod0_mesh__nose_wrinkle_left"),
+       TEXT("head_lod0_mesh__nose_wrinkle_right")},
+      NoseWrinkle);
 
-	SetFaceValue(TargetFace, {
-		ChinRaiseMorph,
-		TEXT("chinRaiseL"), TEXT("chinRaiseR"),
-		TEXT("jaw_lowerChinRaise_L"), TEXT("jaw_lowerChinRaise_R"),
-		TEXT("MouthShrugLower"), TEXT("MouthShrugUpper"),
-		TEXT("CTRL_expressions_jawChinRaiseUL"), TEXT("CTRL_expressions_jawChinRaiseUR"),
-		TEXT("CTRL_L_jaw_ChinRaiseU_ty"), TEXT("CTRL_R_jaw_ChinRaiseU_ty"),
-		TEXT("CTRL_L_jaw_ChinRaiseU"), TEXT("CTRL_R_jaw_ChinRaiseU"),
-		TEXT("head_lod0_mesh__jaw_lowerChinRaise_L"), TEXT("head_lod0_mesh__jaw_lowerChinRaise_R")
-	}, ChinRaise);
+  SetFaceValue(TargetFace,
+               {ChinRaiseMorph, TEXT("chinRaiseL"), TEXT("chinRaiseR"),
+                TEXT("jaw_lowerChinRaise_L"), TEXT("jaw_lowerChinRaise_R"),
+                TEXT("MouthShrugLower"), TEXT("MouthShrugUpper"),
+                TEXT("CTRL_expressions_jawChinRaiseUL"),
+                TEXT("CTRL_expressions_jawChinRaiseUR"),
+                TEXT("CTRL_L_jaw_ChinRaiseU_ty"),
+                TEXT("CTRL_R_jaw_ChinRaiseU_ty"), TEXT("CTRL_L_jaw_ChinRaiseU"),
+                TEXT("CTRL_R_jaw_ChinRaiseU"),
+                TEXT("head_lod0_mesh__jaw_lowerChinRaise_L"),
+                TEXT("head_lod0_mesh__jaw_lowerChinRaise_R")},
+               ChinRaise);
 
-	SetFaceValue(TargetFace, {
-		CheekCompressMorph,
-		TEXT("eyeCheekRaiseL"), TEXT("eyeCheekRaiseR"),
-		TEXT("eye_cheekRaise_L"), TEXT("eye_cheekRaise_R"),
-		TEXT("CheekSquintLeft"), TEXT("CheekSquintRight"),
-		TEXT("CTRL_expressions_eyeCheekRaiseL"), TEXT("CTRL_expressions_eyeCheekRaiseR"),
-		TEXT("CTRL_L_eye_cheekRaise_ty"), TEXT("CTRL_R_eye_cheekRaise_ty"),
-		TEXT("CTRL_L_eye_cheekRaise"), TEXT("CTRL_R_eye_cheekRaise"),
-		TEXT("head_lod0_mesh__eye_cheekRaise_L"), TEXT("head_lod0_mesh__eye_cheekRaise_R")
-	}, CheekCompress);
+  SetFaceValue(
+      TargetFace,
+      {CheekCompressMorph, TEXT("eyeCheekRaiseL"), TEXT("eyeCheekRaiseR"),
+       TEXT("eye_cheekRaise_L"), TEXT("eye_cheekRaise_R"),
+       TEXT("CheekSquintLeft"), TEXT("CheekSquintRight"),
+       TEXT("CTRL_expressions_eyeCheekRaiseL"),
+       TEXT("CTRL_expressions_eyeCheekRaiseR"),
+       TEXT("CTRL_L_eye_cheekRaise_ty"), TEXT("CTRL_R_eye_cheekRaise_ty"),
+       TEXT("CTRL_L_eye_cheekRaise"), TEXT("CTRL_R_eye_cheekRaise"),
+       TEXT("head_lod0_mesh__eye_cheekRaise_L"),
+       TEXT("head_lod0_mesh__eye_cheekRaise_R")},
+      CheekCompress);
 
-	// Olhar dos olhos (Gaze tracking nos morph targets e curvas do MetaHuman e Mixamo)
-	if (const UPatientAnimInstance* Instance = AnimInstance.Get())
-	{
-		const float CurEyeYaw = Instance->EyeYaw;
-		const float CurEyePitch = Instance->EyePitch;
-		const float SafeMaxYaw = FMath::Max(MaxEyeYaw, 1.0f);
-		const float SafeMaxPitch = FMath::Max(MaxEyePitch, 1.0f);
-		const float NormYaw = FMath::Clamp(CurEyeYaw / SafeMaxYaw, -1.0f, 1.0f);
-		const float NormPitch = FMath::Clamp(CurEyePitch / SafeMaxPitch, -1.0f, 1.0f);
+  // Olhar dos olhos (Gaze tracking nos morph targets e curvas do MetaHuman e
+  // Mixamo)
+  if (const UPatientAnimInstance *Instance = AnimInstance.Get()) {
+    const float CurEyeYaw = Instance->EyeYaw;
+    const float CurEyePitch = Instance->EyePitch;
+    const float SafeMaxYaw = FMath::Max(MaxEyeYaw, 1.0f);
+    const float SafeMaxPitch = FMath::Max(MaxEyePitch, 1.0f);
+    const float NormYaw = FMath::Clamp(CurEyeYaw / SafeMaxYaw, -1.0f, 1.0f);
+    const float NormPitch =
+        FMath::Clamp(CurEyePitch / SafeMaxPitch, -1.0f, 1.0f);
 
-		const float RightVal = NormYaw > 0.0f ? NormYaw : 0.0f;
-		const float LeftVal = NormYaw < 0.0f ? -NormYaw : 0.0f;
-		const float UpVal = NormPitch > 0.0f ? NormPitch : 0.0f;
-		const float DownVal = NormPitch < 0.0f ? -NormPitch : 0.0f;
+    const float RightVal = NormYaw > 0.0f ? NormYaw : 0.0f;
+    const float LeftVal = NormYaw < 0.0f ? -NormYaw : 0.0f;
+    const float UpVal = NormPitch > 0.0f ? NormPitch : 0.0f;
+    const float DownVal = NormPitch < 0.0f ? -NormPitch : 0.0f;
 
-		SetFaceValue(TargetFace, {
-			EyeLookLeftMorph,
-			TEXT("eyeLookLeftL"), TEXT("eyeLookLeftR"),
-			TEXT("eye_lookLeft_L"), TEXT("eye_lookLeft_R"),
-			TEXT("EyeLookLeftLeft"), TEXT("EyeLookLeftRight"),
-			TEXT("CTRL_expressions_eyeLookLeftL"), TEXT("CTRL_expressions_eyeLookLeftR")
-		}, LeftVal);
+    SetFaceValue(TargetFace,
+                 {EyeLookLeftMorph, TEXT("eyeLookLeftL"), TEXT("eyeLookLeftR"),
+                  TEXT("eye_lookLeft_L"), TEXT("eye_lookLeft_R"),
+                  TEXT("EyeLookLeftLeft"), TEXT("EyeLookLeftRight"),
+                  TEXT("CTRL_expressions.eyeLookLeftL"),
+                  TEXT("CTRL_expressions.eyeLookLeftR"),
+                  TEXT("CTRL_expressions_eyeLookLeftL"),
+                  TEXT("CTRL_expressions_eyeLookLeftR"),
+                  TEXT("head_lod0_mesh__eye_lookLeft_L"),
+                  TEXT("head_lod0_mesh__eye_lookLeft_R"),
+                  TEXT("cartilage_lod0_mesh__eye_lookLeft_L"),
+                  TEXT("cartilage_lod0_mesh__eye_lookLeft_R")},
+                 LeftVal);
 
-		SetFaceValue(TargetFace, {
-			EyeLookRightMorph,
-			TEXT("eyeLookRightL"), TEXT("eyeLookRightR"),
-			TEXT("eye_lookRight_L"), TEXT("eye_lookRight_R"),
-			TEXT("EyeLookRightLeft"), TEXT("EyeLookRightRight"),
-			TEXT("CTRL_expressions_eyeLookRightL"), TEXT("CTRL_expressions_eyeLookRightR")
-		}, RightVal);
+    SetFaceValue(TargetFace,
+                 {EyeLookRightMorph, TEXT("eyeLookRightL"),
+                  TEXT("eyeLookRightR"), TEXT("eye_lookRight_L"),
+                  TEXT("eye_lookRight_R"), TEXT("EyeLookRightLeft"),
+                  TEXT("EyeLookRightRight"),
+                  TEXT("CTRL_expressions.eyeLookRightL"),
+                  TEXT("CTRL_expressions.eyeLookRightR"),
+                  TEXT("CTRL_expressions_eyeLookRightL"),
+                  TEXT("CTRL_expressions_eyeLookRightR"),
+                  TEXT("head_lod0_mesh__eye_lookRight_L"),
+                  TEXT("head_lod0_mesh__eye_lookRight_R"),
+                  TEXT("cartilage_lod0_mesh__eye_lookRight_L"),
+                  TEXT("cartilage_lod0_mesh__eye_lookRight_R")},
+                 RightVal);
 
-		SetFaceValue(TargetFace, {
-			EyeLookUpMorph,
-			TEXT("eyeLookUpL"), TEXT("eyeLookUpR"),
-			TEXT("eye_lookUp_L"), TEXT("eye_lookUp_R"),
-			TEXT("EyeLookUpLeft"), TEXT("EyeLookUpRight"),
-			TEXT("CTRL_expressions_eyeLookUpL"), TEXT("CTRL_expressions_eyeLookUpR")
-		}, UpVal);
+    SetFaceValue(TargetFace,
+                 {EyeLookUpMorph, TEXT("eyeLookUpL"), TEXT("eyeLookUpR"),
+                  TEXT("eye_lookUp_L"), TEXT("eye_lookUp_R"),
+                  TEXT("EyeLookUpLeft"), TEXT("EyeLookUpRight"),
+                  TEXT("CTRL_expressions.eyeLookUpL"),
+                  TEXT("CTRL_expressions.eyeLookUpR"),
+                  TEXT("CTRL_expressions_eyeLookUpL"),
+                  TEXT("CTRL_expressions_eyeLookUpR"),
+                  TEXT("head_lod0_mesh__eye_lookUp_L"),
+                  TEXT("head_lod0_mesh__eye_lookUp_R"),
+                  TEXT("cartilage_lod0_mesh__eye_lookUp_L"),
+                  TEXT("cartilage_lod0_mesh__eye_lookUp_R")},
+                 UpVal);
 
-		SetFaceValue(TargetFace, {
-			EyeLookDownMorph,
-			TEXT("eyeLookDownL"), TEXT("eyeLookDownR"),
-			TEXT("eye_lookDown_L"), TEXT("eye_lookDown_R"),
-			TEXT("EyeLookDownLeft"), TEXT("EyeLookDownRight"),
-			TEXT("CTRL_expressions_eyeLookDownL"), TEXT("CTRL_expressions_eyeLookDownR")
-		}, DownVal);
-	}
+    SetFaceValue(TargetFace,
+                 {EyeLookDownMorph, TEXT("eyeLookDownL"), TEXT("eyeLookDownR"),
+                  TEXT("eye_lookDown_L"), TEXT("eye_lookDown_R"),
+                  TEXT("EyeLookDownLeft"), TEXT("EyeLookDownRight"),
+                  TEXT("CTRL_expressions.eyeLookDownL"),
+                  TEXT("CTRL_expressions.eyeLookDownR"),
+                  TEXT("CTRL_expressions_eyeLookDownL"),
+                  TEXT("CTRL_expressions_eyeLookDownR"),
+                  TEXT("head_lod0_mesh__eye_lookDown_L"),
+                  TEXT("head_lod0_mesh__eye_lookDown_R"),
+                  TEXT("cartilage_lod0_mesh__eye_lookDown_L"),
+                  TEXT("cartilage_lod0_mesh__eye_lookDown_R")},
+                 DownVal);
 
-	const float Pucker = VoiceComponent ? VoiceComponent->GetMouthPucker() : 0.0f;
-	const float Wide = VoiceComponent ? VoiceComponent->GetMouthWide() : 0.0f;
+    SetFaceValue(TargetFace,
+                 {TEXT("CTRL_L_eye.tx"), TEXT("CTRL_R_eye.tx"),
+                  TEXT("CTRL_L_eye_tx"), TEXT("CTRL_R_eye_tx"),
+                  TEXT("CTRL_C_eye_parallelLook.tx")},
+                 -NormYaw);
 
-	// Alimenta as propriedades dos UPatientAnimInstance (Body e Face) para avaliação procedural
-	auto ApplyFaceCurves = [&](UPatientAnimInstance* Inst)
-	{
-		if (!Inst) return;
-		Inst->BlinkWeight = EffectiveBlink;
-		Inst->JawOpen = Speech;
-		Inst->MouthPucker = Pucker;
-		Inst->MouthWide = Wide;
-		Inst->Smile = Smile;
-		Inst->Frown = MouthFrown;
-		Inst->BrowInnerUp = BrowInnerUp;
-		Inst->BrowOuterUp = BrowUp;
-		Inst->BrowDown = BrowDown;
-		Inst->Squint = Squint;
-		Inst->CheekRaise = CheekCompress;
-		Inst->NoseWrinkle = NoseWrinkle;
-		Inst->ChinRaise = ChinRaise;
-		Inst->Speech = Speech;
-	};
-	ApplyFaceCurves(AnimInstance.Get());
-	ApplyFaceCurves(FaceAnimInstance.Get());
+    SetFaceValue(TargetFace,
+                 {TEXT("CTRL_L_eye.ty"), TEXT("CTRL_R_eye.ty"),
+                  TEXT("CTRL_L_eye_ty"), TEXT("CTRL_R_eye_ty"),
+                  TEXT("CTRL_C_eye_parallelLook.ty")},
+                 NormPitch);
+
+    SetFaceValue(TargetFace,
+                 {TEXT("CTRL_expressions.eyeParallelLookDirection")},
+                 NormYaw);
+  }
+
+  const UPatientVoiceComponent *VoiceComp = Voice.Get();
+  const float Pucker = VoiceComp ? VoiceComp->GetMouthPucker() : 0.0f;
+  const float Wide = VoiceComp ? VoiceComp->GetMouthWide() : 0.0f;
+
+  // Alimenta as propriedades dos UPatientAnimInstance (Body e Face) para
+  // avaliação procedural
+  auto ApplyFaceCurves = [&](UPatientAnimInstance *Inst) {
+    if (!Inst)
+      return;
+    Inst->BlinkWeight = EffectiveBlink;
+    Inst->JawOpen = Speech;
+    Inst->MouthPucker = Pucker;
+    Inst->MouthWide = Wide;
+    Inst->Smile = Smile;
+    Inst->Frown = MouthFrown;
+    Inst->BrowInnerUp = BrowInnerUp;
+    Inst->BrowOuterUp = BrowUp;
+    Inst->BrowDown = BrowDown;
+    Inst->Squint = Squint;
+    Inst->CheekRaise = CheekCompress;
+    Inst->NoseWrinkle = NoseWrinkle;
+    Inst->ChinRaise = ChinRaise;
+    Inst->Speech = Speech;
+  };
+  ApplyFaceCurves(AnimInstance.Get());
+  ApplyFaceCurves(FaceAnimInstance.Get());
 }
 
-void UPatientLookAtComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+void UPatientLookAtComponent::TickComponent(
+    float DeltaTime, ELevelTick TickType,
+    FActorComponentTickFunction *ThisTickFunction) {
+  Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	// Re-resolução dinâmica de malhas se ainda não encontrou ou se estava com o remy antigo
-	if (!FaceMesh.IsValid() || !Mesh.IsValid() || FaceMesh->GetName().Contains(TEXT("remy")) || !AnimInstance.IsValid() || (!FaceAnimInstance.IsValid() && FaceMesh != Mesh))
-	{
-		EnsureInitialized();
-	}
+  // Re-resolução dinâmica de malhas se ainda não encontrou ou se estava com o
+  // remy antigo
+  if (!FaceMesh.IsValid() || !Mesh.IsValid() ||
+      FaceMesh->GetName().Contains(TEXT("remy")) || !AnimInstance.IsValid() ||
+      (!FaceAnimInstance.IsValid() && FaceMesh != Mesh)) {
+    EnsureInitialized();
+  }
 
-	const UPatientVoiceComponent* VoiceComponent = Voice.Get();
-	const bool bSpeaking = VoiceComponent && VoiceComponent->IsSpeaking();
-	const float Speech = VoiceComponent ? VoiceComponent->MouthOpen : 0.0f;
-	UpdateFace(DeltaTime, bSpeaking, Speech);
+  const UPatientVoiceComponent *VoiceComponent = Voice.Get();
+  const bool bSpeaking = VoiceComponent && VoiceComponent->IsSpeaking();
+  const float Speech = VoiceComponent ? VoiceComponent->MouthOpen : 0.0f;
+  UpdateFace(DeltaTime, bSpeaking, Speech);
 
-	UPatientAnimInstance* Instance = AnimInstance.Get();
-	const USkeletalMeshComponent* MeshComponent = Mesh.Get();
-	if (!Instance || !MeshComponent)
-	{
-		return;
-	}
+  UPatientAnimInstance *Instance = AnimInstance.Get();
+  const USkeletalMeshComponent *MeshComponent = Mesh.Get();
+  if (!Instance || !MeshComponent) {
+    return;
+  }
 
-	if (FaceAnimInstance.IsValid())
-	{
-		FaceAnimInstance->SourceMesh = MeshComponent;
-		FaceAnimInstance->EyeYaw = Instance->EyeYaw;
-		FaceAnimInstance->EyePitch = Instance->EyePitch;
-	}
+  if (FaceAnimInstance.IsValid()) {
+    FaceAnimInstance->SourceMesh = MeshComponent;
+    FaceAnimInstance->EyeYaw = Instance->EyeYaw;
+    FaceAnimInstance->EyePitch = Instance->EyePitch;
+  }
 
-	// Sincroniza sobreposição de braço e offsets em tempo real
-	Instance->ArmOverlayPose = ArmOverlayPose;
-	Instance->RightArmOffset = RightArmOffset;
-	Instance->RightForeArmOffset = RightForeArmOffset;
+  // Sincroniza sobreposição de braço e offsets em tempo real
+  Instance->ArmOverlayPose = ArmOverlayPose;
+  Instance->RightArmOffset = RightArmOffset;
+  Instance->RightForeArmOffset = RightForeArmOffset;
 
-	// Olha para a câmera do jogador (o headset em VR), ou para um alvo definido por Blueprint
-	FVector Target = CustomTarget;
-	if (Target.IsZero())
-	{
-		if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0))
-		{
-			if (const UCameraComponent* Cam = PlayerPawn->FindComponentByClass<UCameraComponent>())
-			{
-				Target = Cam->GetComponentLocation();
-			}
-			else
-			{
-				Target = PlayerPawn->GetPawnViewLocation();
-			}
-		}
-		if (Target.IsZero())
-		{
-			if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
-			{
-				Target = Camera->GetCameraLocation();
-			}
-		}
-		if (Target.IsZero())
-		{
-			return;
-		}
-	}
+  // Olha para a câmera do jogador (o headset em VR), ou para um alvo definido
+  // por Blueprint
+  FVector Target = CustomTarget;
+  if (Target.IsZero()) {
+    if (const APawn *PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0)) {
+      if (const UCameraComponent *Cam =
+              PlayerPawn->FindComponentByClass<UCameraComponent>()) {
+        Target = Cam->GetComponentLocation();
+      } else {
+        Target = PlayerPawn->GetPawnViewLocation();
+      }
+    }
+    if (Target.IsZero()) {
+      if (const APlayerCameraManager *Camera =
+              UGameplayStatics::GetPlayerCameraManager(this, 0)) {
+        Target = Camera->GetCameraLocation();
+      }
+    }
+    if (Target.IsZero()) {
+      return;
+    }
+  }
 
-	const USkeletalMeshComponent* HeadComp = FaceMesh.IsValid() ? FaceMesh.Get() : MeshComponent;
-	FName HeadSocket = TEXT("Head");
-	if (HeadComp->DoesSocketExist(TEXT("head")))
-	{
-		HeadSocket = TEXT("head");
-	}
-	else if (HeadComp->DoesSocketExist(TEXT("Head")))
-	{
-		HeadSocket = TEXT("Head");
-	}
-	else if (MeshComponent->DoesSocketExist(TEXT("head")))
-	{
-		HeadComp = MeshComponent;
-		HeadSocket = TEXT("head");
-	}
-	else if (MeshComponent->DoesSocketExist(TEXT("Head")))
-	{
-		HeadComp = MeshComponent;
-		HeadSocket = TEXT("Head");
-	}
+  // Ajuste fino do ponto de foco (ex.: altura dos olhos)
+  Target += TargetOffset;
 
-	const FVector Head = HeadComp->DoesSocketExist(HeadSocket)
-		? HeadComp->GetSocketLocation(HeadSocket)
-		: HeadComp->GetComponentLocation();
+  const USkeletalMeshComponent *HeadComp =
+      FaceMesh.IsValid() ? FaceMesh.Get() : MeshComponent;
+  FName HeadSocket = TEXT("Head");
+  if (HeadComp->DoesSocketExist(TEXT("head"))) {
+    HeadSocket = TEXT("head");
+  } else if (HeadComp->DoesSocketExist(TEXT("Head"))) {
+    HeadSocket = TEXT("Head");
+  } else if (MeshComponent->DoesSocketExist(TEXT("head"))) {
+    HeadComp = MeshComponent;
+    HeadSocket = TEXT("head");
+  } else if (MeshComponent->DoesSocketExist(TEXT("Head"))) {
+    HeadComp = MeshComponent;
+    HeadSocket = TEXT("Head");
+  }
 
-	bool bLook = FVector::Dist(Head, Target) <= EngageDistance || (bLookWhileSpeaking && bSpeaking);
-	if (bOverride)
-	{
-		bLook = bOverrideLook;
-	}
-	if (bLook && Engagement < 0.5f)
-	{
-		// Começou a interação: cumprimenta com o rosto e pisca ao virar a cabeça, como as pessoas fazem
-		GreetTime = 0.0f;
-		Blink();
-	}
-	Engagement = bLook ? 1.0f : 0.0f;
+  const FVector Head = HeadComp->DoesSocketExist(HeadSocket)
+                           ? HeadComp->GetSocketLocation(HeadSocket)
+                           : HeadComp->GetComponentLocation();
 
-	Instance->LookTargetWorld = Target;
-	Instance->Engagement = Engagement;
-	Instance->Speech = Speech;
+  bool bLook = FVector::Dist(Head, Target) <= EngageDistance ||
+               (bLookWhileSpeaking && bSpeaking);
+  if (bOverride) {
+    bLook = bOverrideLook;
+  }
+  if (bLook && Engagement < 0.5f) {
+    // Começou a interação: cumprimenta com o rosto e pisca ao virar a cabeça,
+    // como as pessoas fazem
+    GreetTime = 0.0f;
+    Blink();
+  }
+  Engagement = bLook ? 1.0f : 0.0f;
+
+  Instance->LookTargetWorld = Target;
+  Instance->Engagement = Engagement;
+  Instance->Speech = Speech;
+
+  if (FaceAnimInstance.IsValid()) {
+    FaceAnimInstance->SourceMesh = MeshComponent;
+    FaceAnimInstance->EyeYaw = Instance->EyeYaw;
+    FaceAnimInstance->EyePitch = Instance->EyePitch;
+    FaceAnimInstance->LookTargetWorld = Target;
+    FaceAnimInstance->Engagement = Engagement;
+    FaceAnimInstance->Speech = Speech;
+  }
 }
