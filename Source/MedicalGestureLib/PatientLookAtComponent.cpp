@@ -182,6 +182,7 @@ void UPatientLookAtComponent::EnsureInitialized()
 		FaceMesh = FoundFace;
 		// Força LOD 0 para renderizar expressões faciais completas em alta fidelidade com RigLogic ativo
 		FaceMesh->SetForcedLOD(1);
+		FaceMesh->SetDisablePostProcessBlueprint(false);
 
 		if (Mesh.IsValid())
 		{
@@ -202,6 +203,11 @@ void UPatientLookAtComponent::EnsureInitialized()
 				FaceAnimInstance->MaxEyePitch = MaxEyePitch;
 			}
 		}
+
+		if (!FaceMesh->GetPostProcessInstance())
+		{
+			FaceMesh->InitAnim(true);
+		}
 	}
 	if (FaceAnimInstance.IsValid() && Mesh.IsValid())
 	{
@@ -210,6 +216,10 @@ void UPatientLookAtComponent::EnsureInitialized()
 	if (!Voice.IsValid())
 	{
 		Voice = Owner->FindComponentByClass<UPatientVoiceComponent>();
+	}
+	if (Voice.IsValid() && FaceMesh.IsValid())
+	{
+		Voice->SetPatientMesh(FaceMesh.Get());
 	}
 
 	USkeletalMeshComponent* MeshComponent = Mesh.Get();
@@ -516,8 +526,10 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		TEXT("head_wm1_blink_L"), TEXT("head_wm1_blink_R"),
 		TEXT("EyeBlinkLeft"), TEXT("EyeBlinkRight"),
 		TEXT("CTRL_expressions_eyeBlinkL"), TEXT("CTRL_expressions_eyeBlinkR"),
+		TEXT("CTRL_L_eye_blink_ty"), TEXT("CTRL_R_eye_blink_ty"),
 		TEXT("CTRL_L_eye_blink"), TEXT("CTRL_R_eye_blink"),
-		TEXT("head_lod0_mesh__eye_blink_L"), TEXT("head_lod0_mesh__eye_blink_R")
+		TEXT("head_lod0_mesh__eye_blink_L"), TEXT("head_lod0_mesh__eye_blink_R"),
+		TEXT("cartilage_lod0_mesh__eye_blink_L"), TEXT("cartilage_lod0_mesh__eye_blink_R")
 	}, EffectiveBlink);
 
 	SetFaceValue(TargetFace, {
@@ -528,6 +540,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		TEXT("head_wm1_browsRaiseOuter_L"), TEXT("head_wm1_browsRaiseOuter_R"),
 		TEXT("BrowOuterUpLeft"), TEXT("BrowOuterUpRight"),
 		TEXT("CTRL_expressions_browRaiseOuterL"), TEXT("CTRL_expressions_browRaiseOuterR"),
+		TEXT("CTRL_L_brow_raiseOut_ty"), TEXT("CTRL_R_brow_raiseOut_ty"),
 		TEXT("CTRL_L_brow_raiseOut"), TEXT("CTRL_R_brow_raiseOut"),
 		TEXT("head_lod0_mesh__brow_raiseOuter_left"), TEXT("head_lod0_mesh__brow_raiseOuter_right")
 	}, BrowUp);
@@ -539,6 +552,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		TEXT("head_wm2_browsDown_L"), TEXT("head_wm2_browsDown_R"),
 		TEXT("BrowDownLeft"), TEXT("BrowDownRight"),
 		TEXT("CTRL_expressions_browDownL"), TEXT("CTRL_expressions_browDownR"),
+		TEXT("CTRL_L_brow_down_ty"), TEXT("CTRL_R_brow_down_ty"),
 		TEXT("CTRL_L_brow_down"), TEXT("CTRL_R_brow_down"),
 		TEXT("head_lod0_mesh__brow_down_L"), TEXT("head_lod0_mesh__brow_down_R")
 	}, BrowDown);
@@ -551,6 +565,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		TEXT("MouthSmileLeft"), TEXT("MouthSmileRight"),
 		TEXT("CTRL_expressions_mouthSmileL"), TEXT("CTRL_expressions_mouthSmileR"),
 		TEXT("CTRL_expressions_mouthCornerPullL"), TEXT("CTRL_expressions_mouthCornerPullR"),
+		TEXT("CTRL_L_mouth_cornerPull_ty"), TEXT("CTRL_R_mouth_cornerPull_ty"),
 		TEXT("CTRL_L_mouth_cornerPull"), TEXT("CTRL_R_mouth_cornerPull"),
 		TEXT("head_lod0_mesh__mouth_cornerPull_left"), TEXT("head_lod0_mesh__mouth_cornerPull_right")
 	}, Smile);
@@ -562,6 +577,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		TEXT("head_wm1_squintInner_L"), TEXT("head_wm1_squintInner_R"),
 		TEXT("EyeSquintLeft"), TEXT("EyeSquintRight"),
 		TEXT("CTRL_expressions_eyeSquintInnerL"), TEXT("CTRL_expressions_eyeSquintInnerR"),
+		TEXT("CTRL_L_eye_squintInner_ty"), TEXT("CTRL_R_eye_squintInner_ty"),
 		TEXT("CTRL_L_eye_squintInner"), TEXT("CTRL_R_eye_squintInner"),
 		TEXT("head_lod0_mesh__eye_squintInner_L"), TEXT("head_lod0_mesh__eye_squintInner_R")
 	}, Squint);
@@ -573,6 +589,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		TEXT("head_wm1_browsRaiseInner_L"), TEXT("head_wm1_browsRaiseInner_R"),
 		TEXT("BrowInnerUp"),
 		TEXT("CTRL_expressions_browRaiseInL"), TEXT("CTRL_expressions_browRaiseInR"),
+		TEXT("CTRL_L_brow_raiseIn_ty"), TEXT("CTRL_R_brow_raiseIn_ty"),
 		TEXT("CTRL_L_brow_raiseIn"), TEXT("CTRL_R_brow_raiseIn"),
 		TEXT("head_lod0_mesh__brow_raiseIn_L"), TEXT("head_lod0_mesh__brow_raiseIn_R")
 	}, BrowInnerUp);
@@ -583,6 +600,8 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		TEXT("mouth_cornerDepress_L"), TEXT("mouth_cornerDepress_R"),
 		TEXT("MouthFrownLeft"), TEXT("MouthFrownRight"),
 		TEXT("CTRL_expressions_mouthFrownL"), TEXT("CTRL_expressions_mouthFrownR"),
+		TEXT("CTRL_expressions_mouthCornerDepressL"), TEXT("CTRL_expressions_mouthCornerDepressR"),
+		TEXT("CTRL_L_mouth_cornerDepress_ty"), TEXT("CTRL_R_mouth_cornerDepress_ty"),
 		TEXT("CTRL_L_mouth_cornerDepress"), TEXT("CTRL_R_mouth_cornerDepress"),
 		TEXT("head_lod0_mesh__mouth_cornerDepress_L"), TEXT("head_lod0_mesh__mouth_cornerDepress_R")
 	}, MouthFrown);
@@ -593,6 +612,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		TEXT("nose_wrinkle_left"), TEXT("nose_wrinkle_right"),
 		TEXT("NoseSneerLeft"), TEXT("NoseSneerRight"),
 		TEXT("CTRL_expressions_noseWrinkleL"), TEXT("CTRL_expressions_noseWrinkleR"),
+		TEXT("CTRL_L_nose_wrinkleUpper_ty"), TEXT("CTRL_R_nose_wrinkleUpper_ty"),
 		TEXT("CTRL_L_nose_wrinkleUpper"), TEXT("CTRL_R_nose_wrinkleUpper"),
 		TEXT("head_lod0_mesh__nose_wrinkle_left"), TEXT("head_lod0_mesh__nose_wrinkle_right")
 	}, NoseWrinkle);
@@ -603,6 +623,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		TEXT("jaw_lowerChinRaise_L"), TEXT("jaw_lowerChinRaise_R"),
 		TEXT("MouthShrugLower"), TEXT("MouthShrugUpper"),
 		TEXT("CTRL_expressions_jawChinRaiseUL"), TEXT("CTRL_expressions_jawChinRaiseUR"),
+		TEXT("CTRL_L_jaw_ChinRaiseU_ty"), TEXT("CTRL_R_jaw_ChinRaiseU_ty"),
 		TEXT("CTRL_L_jaw_ChinRaiseU"), TEXT("CTRL_R_jaw_ChinRaiseU"),
 		TEXT("head_lod0_mesh__jaw_lowerChinRaise_L"), TEXT("head_lod0_mesh__jaw_lowerChinRaise_R")
 	}, ChinRaise);
@@ -613,6 +634,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		TEXT("eye_cheekRaise_L"), TEXT("eye_cheekRaise_R"),
 		TEXT("CheekSquintLeft"), TEXT("CheekSquintRight"),
 		TEXT("CTRL_expressions_eyeCheekRaiseL"), TEXT("CTRL_expressions_eyeCheekRaiseR"),
+		TEXT("CTRL_L_eye_cheekRaise_ty"), TEXT("CTRL_R_eye_cheekRaise_ty"),
 		TEXT("CTRL_L_eye_cheekRaise"), TEXT("CTRL_R_eye_cheekRaise"),
 		TEXT("head_lod0_mesh__eye_cheekRaise_L"), TEXT("head_lod0_mesh__eye_cheekRaise_R")
 	}, CheekCompress);
@@ -665,12 +687,17 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking, float 
 		}, DownVal);
 	}
 
+	const float Pucker = VoiceComponent ? VoiceComponent->GetMouthPucker() : 0.0f;
+	const float Wide = VoiceComponent ? VoiceComponent->GetMouthWide() : 0.0f;
+
 	// Alimenta as propriedades dos UPatientAnimInstance (Body e Face) para avaliação procedural
 	auto ApplyFaceCurves = [&](UPatientAnimInstance* Inst)
 	{
 		if (!Inst) return;
 		Inst->BlinkWeight = EffectiveBlink;
 		Inst->JawOpen = Speech;
+		Inst->MouthPucker = Pucker;
+		Inst->MouthWide = Wide;
 		Inst->Smile = Smile;
 		Inst->Frown = MouthFrown;
 		Inst->BrowInnerUp = BrowInnerUp;

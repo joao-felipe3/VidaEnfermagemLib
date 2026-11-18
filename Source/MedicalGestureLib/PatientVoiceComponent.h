@@ -136,6 +136,15 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Voice|LipSync")
 	float MouthOpen = 0.0f;
 
+	float GetMouthPucker() const { return CurrentMouth[Pucker]; }
+	float GetMouthWide() const { return CurrentMouth[Wide]; }
+	float GetLowerLipIn() const { return CurrentMouth[LipIn]; }
+	float GetLipsPress() const { return CurrentMouth[Press]; }
+	float GetUpperLipUp() const { return CurrentMouth[UpperUp]; }
+	float GetTongueUp() const { return CurrentMouth[TongueUp]; }
+	void SetPatientMesh(USkeletalMeshComponent* InMesh) { PatientMesh = InMesh; }
+	USkeletalMeshComponent* GetPatientMesh() const { return PatientMesh.Get(); }
+
 	UPROPERTY(BlueprintAssignable, Category = "Voice")
 	FOnPatientSpeechStarted OnSpeechStarted;
 

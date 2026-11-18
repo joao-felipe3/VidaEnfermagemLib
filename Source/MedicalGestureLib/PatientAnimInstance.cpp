@@ -42,6 +42,10 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	JawOpen = Instance->JawOpen;
 	MouthPucker = Instance->MouthPucker;
 	MouthWide = Instance->MouthWide;
+	LowerLipIn = Instance->LowerLipIn;
+	LipsPress = Instance->LipsPress;
+	UpperLipUp = Instance->UpperLipUp;
+	TongueUp = Instance->TongueUp;
 	Smile = Instance->Smile;
 	Frown = Instance->Frown;
 	BrowInnerUp = Instance->BrowInnerUp;
@@ -239,87 +243,350 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// Injeta curvas faciais diretamente no FPoseContext nativo (Output.Curve)
 	// RigLogic (AnimNode_RigLogic) lê diretamente de InputContext.Curve para acionar os 843 ossos da face!
-	Output.Curve.Set(TEXT("CTRL_L_eye_blink"), BlinkWeight);
-	Output.Curve.Set(TEXT("CTRL_R_eye_blink"), BlinkWeight);
-	Output.Curve.Set(TEXT("CTRL_C_jaw"), JawOpen);
-	Output.Curve.Set(TEXT("CTRL_C_jaw_openExtreme"), JawOpen);
-	Output.Curve.Set(TEXT("CTRL_L_mouth_cornerPull"), Smile);
-	Output.Curve.Set(TEXT("CTRL_R_mouth_cornerPull"), Smile);
-	Output.Curve.Set(TEXT("CTRL_L_mouth_cornerDepress"), Frown);
-	Output.Curve.Set(TEXT("CTRL_R_mouth_cornerDepress"), Frown);
-	Output.Curve.Set(TEXT("CTRL_L_brow_raiseIn"), BrowInnerUp);
-	Output.Curve.Set(TEXT("CTRL_R_brow_raiseIn"), BrowInnerUp);
-	Output.Curve.Set(TEXT("CTRL_L_brow_raiseOut"), BrowOuterUp);
-	Output.Curve.Set(TEXT("CTRL_R_brow_raiseOut"), BrowOuterUp);
-	Output.Curve.Set(TEXT("CTRL_L_brow_down"), BrowDown);
-	Output.Curve.Set(TEXT("CTRL_R_brow_down"), BrowDown);
-	Output.Curve.Set(TEXT("CTRL_L_eye_squintInner"), Squint);
-	Output.Curve.Set(TEXT("CTRL_R_eye_squintInner"), Squint);
-	Output.Curve.Set(TEXT("CTRL_L_eye_cheekRaise"), CheekRaise);
-	Output.Curve.Set(TEXT("CTRL_R_eye_cheekRaise"), CheekRaise);
-	Output.Curve.Set(TEXT("CTRL_L_nose_wrinkleUpper"), NoseWrinkle);
-	Output.Curve.Set(TEXT("CTRL_R_nose_wrinkleUpper"), NoseWrinkle);
-	Output.Curve.Set(TEXT("CTRL_L_jaw_ChinRaiseU"), ChinRaise);
-	Output.Curve.Set(TEXT("CTRL_R_jaw_ChinRaiseU"), ChinRaise);
+	auto SetFaceCurve = [&](FName InName, float InValue, bool bIsMorph = false)
+	{
+		Output.Curve.Set(InName, InValue);
+		if (bIsMorph)
+		{
+			Output.Curve.SetFlags(InName, UE::Anim::ECurveElementFlags::MorphTarget);
+		}
+	};
 
-	// Curvas ARKit padrão
-	Output.Curve.Set(TEXT("eyeBlinkLeft"), BlinkWeight);
-	Output.Curve.Set(TEXT("eyeBlinkRight"), BlinkWeight);
-	Output.Curve.Set(TEXT("eyeBlinkL"), BlinkWeight);
-	Output.Curve.Set(TEXT("eyeBlinkR"), BlinkWeight);
-	Output.Curve.Set(TEXT("jawOpen"), JawOpen);
-	Output.Curve.Set(TEXT("mouthSmileLeft"), Smile);
-	Output.Curve.Set(TEXT("mouthSmileRight"), Smile);
-	Output.Curve.Set(TEXT("mouthSmileL"), Smile);
-	Output.Curve.Set(TEXT("mouthSmileR"), Smile);
-	Output.Curve.Set(TEXT("mouthFrownLeft"), Frown);
-	Output.Curve.Set(TEXT("mouthFrownRight"), Frown);
-	Output.Curve.Set(TEXT("browInnerUp"), BrowInnerUp);
-	Output.Curve.Set(TEXT("browDownLeft"), BrowDown);
-	Output.Curve.Set(TEXT("browDownRight"), BrowDown);
-	Output.Curve.Set(TEXT("browOuterUpLeft"), BrowOuterUp);
-	Output.Curve.Set(TEXT("browOuterUpRight"), BrowOuterUp);
+	// 1. Piscada (Blinking)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_eyeBlinkL")), FName(TEXT("CTRL_expressions_eyeBlinkR")),
+		FName(TEXT("CTRL_L_eye_blink_ty")), FName(TEXT("CTRL_R_eye_blink_ty")),
+		FName(TEXT("CTRL_L_eye_blink")), FName(TEXT("CTRL_R_eye_blink")),
+		FName(TEXT("eyeBlinkLeft")), FName(TEXT("eyeBlinkRight")),
+		FName(TEXT("eyeBlinkL")), FName(TEXT("eyeBlinkR")),
+		FName(TEXT("EyeBlinkLeft")), FName(TEXT("EyeBlinkRight"))
+	})
+	{
+		SetFaceCurve(Name, BlinkWeight, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__eye_blink_L")), FName(TEXT("head_lod0_mesh__eye_blink_R")),
+		FName(TEXT("cartilage_lod0_mesh__eye_blink_L")), FName(TEXT("cartilage_lod0_mesh__eye_blink_R")),
+		FName(TEXT("head_wm1_blink_L")), FName(TEXT("head_wm1_blink_R"))
+	})
+	{
+		SetFaceCurve(Name, BlinkWeight, true);
+	}
 
-	// Morph targets diretos de alta resolução no LOD 0
-	Output.Curve.Set(TEXT("head_lod0_mesh__eye_blink_L"), BlinkWeight);
-	Output.Curve.Set(TEXT("head_lod0_mesh__eye_blink_R"), BlinkWeight);
-	Output.Curve.Set(TEXT("cartilage_lod0_mesh__eye_blink_L"), BlinkWeight);
-	Output.Curve.Set(TEXT("cartilage_lod0_mesh__eye_blink_R"), BlinkWeight);
-	Output.Curve.Set(TEXT("head_lod0_mesh__jaw_open"), JawOpen);
-	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_cornerPull_left"), Smile);
-	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_cornerPull_right"), Smile);
-	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_cornerDepress_L"), Frown);
-	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_cornerDepress_R"), Frown);
-	Output.Curve.Set(TEXT("head_lod0_mesh__brow_down_L"), BrowDown);
-	Output.Curve.Set(TEXT("head_lod0_mesh__brow_down_R"), BrowDown);
-	Output.Curve.Set(TEXT("head_lod0_mesh__brow_raiseIn_L"), BrowInnerUp);
-	Output.Curve.Set(TEXT("head_lod0_mesh__brow_raiseIn_R"), BrowInnerUp);
-	Output.Curve.Set(TEXT("head_lod0_mesh__brow_raiseOuter_left"), BrowOuterUp);
-	Output.Curve.Set(TEXT("head_lod0_mesh__brow_raiseOuter_right"), BrowOuterUp);
-	Output.Curve.Set(TEXT("head_lod0_mesh__eye_squintInner_L"), Squint);
-	Output.Curve.Set(TEXT("head_lod0_mesh__eye_squintInner_R"), Squint);
-	Output.Curve.Set(TEXT("head_lod0_mesh__eye_cheekRaise_L"), CheekRaise);
-	Output.Curve.Set(TEXT("head_lod0_mesh__eye_cheekRaise_R"), CheekRaise);
+	// 2. Mandíbula / Fala (Jaw Open)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_jawOpen")), FName(TEXT("CTRL_expressions_jawOpenExtreme")),
+		FName(TEXT("CTRL_C_jaw_ty")), FName(TEXT("CTRL_C_jaw_openExtreme_ty")),
+		FName(TEXT("CTRL_C_jaw")), FName(TEXT("CTRL_C_jaw_openExtreme")),
+		FName(TEXT("jawOpen")), FName(TEXT("jawOpenExtreme")), FName(TEXT("JawOpen"))
+	})
+	{
+		SetFaceCurve(Name, JawOpen, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__jaw_open")), FName(TEXT("head_wm1_jawOpen"))
+	})
+	{
+		SetFaceCurve(Name, JawOpen, true);
+	}
 
-	// Pucker / Funnel
-	Output.Curve.Set(TEXT("CTRL_expressions_mouthFunnel"), MouthPucker);
-	Output.Curve.Set(TEXT("CTRL_L_mouth_funnelU"), MouthPucker);
-	Output.Curve.Set(TEXT("CTRL_R_mouth_funnelU"), MouthPucker);
-	Output.Curve.Set(TEXT("mouthPucker_L"), MouthPucker);
-	Output.Curve.Set(TEXT("mouthPucker_R"), MouthPucker);
-	Output.Curve.Set(TEXT("mouthFunnel"), MouthPucker);
-	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_funnel_UL"), MouthPucker);
-	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_funnel_UR"), MouthPucker);
-	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_funnel_DL"), MouthPucker);
-	Output.Curve.Set(TEXT("head_lod0_mesh__mouth_funnel_DR"), MouthPucker);
+	// 3. Sorriso (Smile / Mouth Corner Pull)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_mouthCornerPullL")), FName(TEXT("CTRL_expressions_mouthCornerPullR")),
+		FName(TEXT("CTRL_expressions_mouthSmileL")), FName(TEXT("CTRL_expressions_mouthSmileR")),
+		FName(TEXT("CTRL_L_mouth_cornerPull_ty")), FName(TEXT("CTRL_R_mouth_cornerPull_ty")),
+		FName(TEXT("CTRL_L_mouth_cornerPull")), FName(TEXT("CTRL_R_mouth_cornerPull")),
+		FName(TEXT("mouthSmileLeft")), FName(TEXT("mouthSmileRight")),
+		FName(TEXT("mouthSmileL")), FName(TEXT("mouthSmileR")),
+		FName(TEXT("mouthCornerPullL")), FName(TEXT("mouthCornerPullR")),
+		FName(TEXT("MouthSmileLeft")), FName(TEXT("MouthSmileRight"))
+	})
+	{
+		SetFaceCurve(Name, Smile, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__mouth_cornerPull_left")), FName(TEXT("head_lod0_mesh__mouth_cornerPull_right")),
+		FName(TEXT("head_wm3_smile_L")), FName(TEXT("head_wm3_smile_R"))
+	})
+	{
+		SetFaceCurve(Name, Smile, true);
+	}
 
-	// Wide / Stretch
-	Output.Curve.Set(TEXT("CTRL_expressions_mouthStretchL"), MouthWide);
-	Output.Curve.Set(TEXT("CTRL_expressions_mouthStretchR"), MouthWide);
-	Output.Curve.Set(TEXT("mouthStretchL"), MouthWide);
-	Output.Curve.Set(TEXT("mouthStretchR"), MouthWide);
+	// 4. Tristeza / Comissura Labial (Frown / Mouth Corner Depress)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_mouthCornerDepressL")), FName(TEXT("CTRL_expressions_mouthCornerDepressR")),
+		FName(TEXT("CTRL_expressions_mouthFrownL")), FName(TEXT("CTRL_expressions_mouthFrownR")),
+		FName(TEXT("CTRL_L_mouth_cornerDepress_ty")), FName(TEXT("CTRL_R_mouth_cornerDepress_ty")),
+		FName(TEXT("CTRL_L_mouth_cornerDepress")), FName(TEXT("CTRL_R_mouth_cornerDepress")),
+		FName(TEXT("mouthFrownLeft")), FName(TEXT("mouthFrownRight")),
+		FName(TEXT("mouthCornerDepressL")), FName(TEXT("mouthCornerDepressR")),
+		FName(TEXT("MouthFrownLeft")), FName(TEXT("MouthFrownRight"))
+	})
+	{
+		SetFaceCurve(Name, Frown, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__mouth_cornerDepress_L")), FName(TEXT("head_lod0_mesh__mouth_cornerDepress_R"))
+	})
+	{
+		SetFaceCurve(Name, Frown, true);
+	}
 
-	// Olhar dos olhos (Gaze tracking nas curvas do RigLogic e morph targets)
+	// 5. Sobrancelha Medial (Brow Inner Up)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_browRaiseInL")), FName(TEXT("CTRL_expressions_browRaiseInR")),
+		FName(TEXT("CTRL_L_brow_raiseIn_ty")), FName(TEXT("CTRL_R_brow_raiseIn_ty")),
+		FName(TEXT("CTRL_L_brow_raiseIn")), FName(TEXT("CTRL_R_brow_raiseIn")),
+		FName(TEXT("browInnerUp")), FName(TEXT("browRaiseInL")), FName(TEXT("browRaiseInR")),
+		FName(TEXT("BrowInnerUp"))
+	})
+	{
+		SetFaceCurve(Name, BrowInnerUp, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__brow_raiseIn_L")), FName(TEXT("head_lod0_mesh__brow_raiseIn_R")),
+		FName(TEXT("head_lod0_mesh__BraiseIn_Bdown__browInnerRaise_L")), FName(TEXT("head_lod0_mesh__BraiseIn_Bdown__browInnerRaise_R")),
+		FName(TEXT("head_wm1_browsRaiseInner_L")), FName(TEXT("head_wm1_browsRaiseInner_R"))
+	})
+	{
+		SetFaceCurve(Name, BrowInnerUp, true);
+	}
+
+	// 6. Sobrancelha Lateral (Brow Outer Up)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_browRaiseOuterL")), FName(TEXT("CTRL_expressions_browRaiseOuterR")),
+		FName(TEXT("CTRL_L_brow_raiseOut_ty")), FName(TEXT("CTRL_R_brow_raiseOut_ty")),
+		FName(TEXT("CTRL_L_brow_raiseOut")), FName(TEXT("CTRL_R_brow_raiseOut")),
+		FName(TEXT("browOuterUpLeft")), FName(TEXT("browOuterUpRight")),
+		FName(TEXT("browRaiseOuterL")), FName(TEXT("browRaiseOuterR")),
+		FName(TEXT("BrowOuterUpLeft")), FName(TEXT("BrowOuterUpRight"))
+	})
+	{
+		SetFaceCurve(Name, BrowOuterUp, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__brow_raiseOuter_left")), FName(TEXT("head_lod0_mesh__brow_raiseOuter_right")),
+		FName(TEXT("head_wm1_browsRaiseOuter_L")), FName(TEXT("head_wm1_browsRaiseOuter_R"))
+	})
+	{
+		SetFaceCurve(Name, BrowOuterUp, true);
+	}
+
+	// 7. Sobrancelha Franzida (Brow Down)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_browDownL")), FName(TEXT("CTRL_expressions_browDownR")),
+		FName(TEXT("CTRL_L_brow_down_ty")), FName(TEXT("CTRL_R_brow_down_ty")),
+		FName(TEXT("CTRL_L_brow_down")), FName(TEXT("CTRL_R_brow_down")),
+		FName(TEXT("browDownLeft")), FName(TEXT("browDownRight")),
+		FName(TEXT("browDownL")), FName(TEXT("browDownR")),
+		FName(TEXT("BrowDownLeft")), FName(TEXT("BrowDownRight"))
+	})
+	{
+		SetFaceCurve(Name, BrowDown, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__brow_down_L")), FName(TEXT("head_lod0_mesh__brow_down_R")),
+		FName(TEXT("head_lod0_mesh__Bdown_Blateral__browLower_L")), FName(TEXT("head_lod0_mesh__Bdown_Blateral__browLower_R")),
+		FName(TEXT("head_wm2_browsDown_L")), FName(TEXT("head_wm2_browsDown_R"))
+	})
+	{
+		SetFaceCurve(Name, BrowDown, true);
+	}
+
+	// 8. Aperto dos Olhos (Squint)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_eyeSquintInnerL")), FName(TEXT("CTRL_expressions_eyeSquintInnerR")),
+		FName(TEXT("CTRL_L_eye_squintInner_ty")), FName(TEXT("CTRL_R_eye_squintInner_ty")),
+		FName(TEXT("CTRL_L_eye_squintInner")), FName(TEXT("CTRL_R_eye_squintInner")),
+		FName(TEXT("eyeSquintLeft")), FName(TEXT("eyeSquintRight")),
+		FName(TEXT("eyeSquintInnerL")), FName(TEXT("eyeSquintInnerR")),
+		FName(TEXT("EyeSquintLeft")), FName(TEXT("EyeSquintRight"))
+	})
+	{
+		SetFaceCurve(Name, Squint, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__eye_squintInner_L")), FName(TEXT("head_lod0_mesh__eye_squintInner_R")),
+		FName(TEXT("cartilage_lod0_mesh__eye_squintInner_L")), FName(TEXT("cartilage_lod0_mesh__eye_squintInner_R")),
+		FName(TEXT("head_wm1_squintInner_L")), FName(TEXT("head_wm1_squintInner_R"))
+	})
+	{
+		SetFaceCurve(Name, Squint, true);
+	}
+
+	// 9. Bochechas (Cheek Raise)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_eyeCheekRaiseL")), FName(TEXT("CTRL_expressions_eyeCheekRaiseR")),
+		FName(TEXT("CTRL_L_eye_cheekRaise_ty")), FName(TEXT("CTRL_R_eye_cheekRaise_ty")),
+		FName(TEXT("CTRL_L_eye_cheekRaise")), FName(TEXT("CTRL_R_eye_cheekRaise")),
+		FName(TEXT("cheekSquintLeft")), FName(TEXT("cheekSquintRight")),
+		FName(TEXT("eyeCheekRaiseL")), FName(TEXT("eyeCheekRaiseR")),
+		FName(TEXT("CheekSquintLeft")), FName(TEXT("CheekSquintRight"))
+	})
+	{
+		SetFaceCurve(Name, CheekRaise, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__eye_cheekRaise_L")), FName(TEXT("head_lod0_mesh__eye_cheekRaise_R")),
+		FName(TEXT("cartilage_lod0_mesh__eye_cheekRaise_L")), FName(TEXT("cartilage_lod0_mesh__eye_cheekRaise_R"))
+	})
+	{
+		SetFaceCurve(Name, CheekRaise, true);
+	}
+
+	// 10. Enrugamento Nasal (Nose Wrinkle)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_noseWrinkleL")), FName(TEXT("CTRL_expressions_noseWrinkleR")),
+		FName(TEXT("CTRL_expressions_noseWrinkleUpperL")), FName(TEXT("CTRL_expressions_noseWrinkleUpperR")),
+		FName(TEXT("CTRL_L_nose_wrinkleUpper_ty")), FName(TEXT("CTRL_R_nose_wrinkleUpper_ty")),
+		FName(TEXT("CTRL_L_nose_wrinkleUpper")), FName(TEXT("CTRL_R_nose_wrinkleUpper")),
+		FName(TEXT("noseSneerLeft")), FName(TEXT("noseSneerRight")),
+		FName(TEXT("noseWrinklerL")), FName(TEXT("noseWrinklerR")),
+		FName(TEXT("NoseSneerLeft")), FName(TEXT("NoseSneerRight"))
+	})
+	{
+		SetFaceCurve(Name, NoseWrinkle, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__nose_wrinkle_left")), FName(TEXT("head_lod0_mesh__nose_wrinkle_right"))
+	})
+	{
+		SetFaceCurve(Name, NoseWrinkle, true);
+	}
+
+	// 11. Queixo (Chin Raise)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_jawChinRaiseUL")), FName(TEXT("CTRL_expressions_jawChinRaiseUR")),
+		FName(TEXT("CTRL_expressions_jawChinRaiseDL")), FName(TEXT("CTRL_expressions_jawChinRaiseDR")),
+		FName(TEXT("CTRL_L_jaw_ChinRaiseU_ty")), FName(TEXT("CTRL_R_jaw_ChinRaiseU_ty")),
+		FName(TEXT("CTRL_L_jaw_ChinRaiseU")), FName(TEXT("CTRL_R_jaw_ChinRaiseU")),
+		FName(TEXT("mouthShrugLower")), FName(TEXT("mouthShrugUpper")),
+		FName(TEXT("chinRaiseL")), FName(TEXT("chinRaiseR")),
+		FName(TEXT("MouthShrugLower")), FName(TEXT("MouthShrugUpper"))
+	})
+	{
+		SetFaceCurve(Name, ChinRaise, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__jaw_lowerChinRaise_L")), FName(TEXT("head_lod0_mesh__jaw_lowerChinRaise_R"))
+	})
+	{
+		SetFaceCurve(Name, ChinRaise, true);
+	}
+
+	// 12. Bico / Funil (Mouth Pucker / Funnel)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_mouthFunnelUL")), FName(TEXT("CTRL_expressions_mouthFunnelUR")),
+		FName(TEXT("CTRL_expressions_mouthFunnelDL")), FName(TEXT("CTRL_expressions_mouthFunnelDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsPurseUL")), FName(TEXT("CTRL_expressions_mouthLipsPurseUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsPurseDL")), FName(TEXT("CTRL_expressions_mouthLipsPurseDR")),
+		FName(TEXT("CTRL_expressions_mouthFunnel")),
+		FName(TEXT("CTRL_L_mouth_funnelU_ty")), FName(TEXT("CTRL_R_mouth_funnelU_ty")),
+		FName(TEXT("CTRL_L_mouth_funnelD_ty")), FName(TEXT("CTRL_R_mouth_funnelD_ty")),
+		FName(TEXT("CTRL_L_mouth_funnelU")), FName(TEXT("CTRL_R_mouth_funnelU")),
+		FName(TEXT("mouthPucker")), FName(TEXT("mouthFunnel")),
+		FName(TEXT("mouthPucker_L")), FName(TEXT("mouthPucker_R")),
+		FName(TEXT("MouthPucker")), FName(TEXT("MouthFunnel"))
+	})
+	{
+		SetFaceCurve(Name, MouthPucker, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__mouth_funnel_UL")), FName(TEXT("head_lod0_mesh__mouth_funnel_UR")),
+		FName(TEXT("head_lod0_mesh__mouth_funnel_DL")), FName(TEXT("head_lod0_mesh__mouth_funnel_DR"))
+	})
+	{
+		SetFaceCurve(Name, MouthPucker, true);
+	}
+
+	// 13. Alargamento / Estiramento (Mouth Wide / Stretch)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_mouthStretchL")), FName(TEXT("CTRL_expressions_mouthStretchR")),
+		FName(TEXT("CTRL_expressions_mouthCornerWideL")), FName(TEXT("CTRL_expressions_mouthCornerWideR")),
+		FName(TEXT("CTRL_L_mouth_stretch_ty")), FName(TEXT("CTRL_R_mouth_stretch_ty")),
+		FName(TEXT("CTRL_L_mouth_stretch")), FName(TEXT("CTRL_R_mouth_stretch")),
+		FName(TEXT("mouthStretchLeft")), FName(TEXT("mouthStretchRight")),
+		FName(TEXT("mouthStretchL")), FName(TEXT("mouthStretchR")),
+		FName(TEXT("MouthStretchLeft")), FName(TEXT("MouthStretchRight"))
+	})
+	{
+		SetFaceCurve(Name, MouthWide, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__mouth_cornerPull_left")), FName(TEXT("head_lod0_mesh__mouth_cornerPull_right"))
+	})
+	{
+		SetFaceCurve(Name, MouthWide, true);
+	}
+
+	// 14. Lábio Inferior / Mordida Labial (LowerLipIn / Bite - fonemas F, V)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_mouthLowerLipBiteL")), FName(TEXT("CTRL_expressions_mouthLowerLipBiteR")),
+		FName(TEXT("CTRL_L_mouth_lipBiteD_ty")), FName(TEXT("CTRL_R_mouth_lipBiteD_ty")),
+		FName(TEXT("CTRL_L_mouth_lipBiteD")), FName(TEXT("CTRL_R_mouth_lipBiteD")),
+		FName(TEXT("mouthLowerLipBiteL")), FName(TEXT("mouthLowerLipBiteR")),
+		FName(TEXT("MouthRollLower"))
+	})
+	{
+		SetFaceCurve(Name, LowerLipIn, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__mouth_lowerLipBite_L")), FName(TEXT("head_lod0_mesh__mouth_lowerLipBite_R"))
+	})
+	{
+		SetFaceCurve(Name, LowerLipIn, true);
+	}
+
+	// 15. Compressão Labial (LipsPress - fonemas B, M, P)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_mouthPressUL")), FName(TEXT("CTRL_expressions_mouthPressUR")),
+		FName(TEXT("CTRL_expressions_mouthPressDL")), FName(TEXT("CTRL_expressions_mouthPressDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsTogetherUL")), FName(TEXT("CTRL_expressions_mouthLipsTogetherUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsTogetherDL")), FName(TEXT("CTRL_expressions_mouthLipsTogetherDR")),
+		FName(TEXT("CTRL_L_mouth_lipsPressU_ty")), FName(TEXT("CTRL_R_mouth_lipsPressU_ty")),
+		FName(TEXT("CTRL_L_mouth_lipsPressU")), FName(TEXT("CTRL_R_mouth_lipsPressU")),
+		FName(TEXT("mouthPressLeft")), FName(TEXT("mouthPressRight")),
+		FName(TEXT("MouthClose"))
+	})
+	{
+		SetFaceCurve(Name, LipsPress, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__mouth_lipsPurse_UL")), FName(TEXT("head_lod0_mesh__mouth_lipsPurse_UR")),
+		FName(TEXT("head_lod0_mesh__mouth_lipsPurse_DL")), FName(TEXT("head_lod0_mesh__mouth_lipsPurse_DR"))
+	})
+	{
+		SetFaceCurve(Name, LipsPress, true);
+	}
+
+	// 16. Elevação do Lábio Superior (UpperLipUp)
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_mouthUpperLipRaiseL")), FName(TEXT("CTRL_expressions_mouthUpperLipRaiseR")),
+		FName(TEXT("CTRL_L_mouth_upperLipRaise_ty")), FName(TEXT("CTRL_R_mouth_upperLipRaise_ty")),
+		FName(TEXT("CTRL_L_mouth_upperLipRaise")), FName(TEXT("CTRL_R_mouth_upperLipRaise")),
+		FName(TEXT("mouthUpperLipRaiseL")), FName(TEXT("mouthUpperLipRaiseR")),
+		FName(TEXT("MouthUpperUpLeft")), FName(TEXT("MouthUpperUpRight"))
+	})
+	{
+		SetFaceCurve(Name, UpperLipUp, false);
+	}
+	for (FName Name : {
+		FName(TEXT("head_lod0_mesh__mouth_upperLipRaise_left")), FName(TEXT("head_lod0_mesh__mouth_upperLipRaise_right"))
+	})
+	{
+		SetFaceCurve(Name, UpperLipUp, true);
+	}
+
+	// 17. Língua (TongueUp - fonemas L, R, LH)
+	for (FName Name : {
+		FName(TEXT("CTRL_C_tongue_tipMove_ty")), FName(TEXT("CTRL_C_tongue_bendTwist_ty")),
+		FName(TEXT("CTRL_C_tongue_tipMove")), FName(TEXT("TongueOut"))
+	})
+	{
+		SetFaceCurve(Name, TongueUp, false);
+	}
+
+	// 18. Olhar dos olhos (Gaze tracking nas curvas do RigLogic e morph targets)
 	const float SafeMaxYaw = FMath::Max(MaxEyeYaw, 1.0f);
 	const float SafeMaxPitch = FMath::Max(MaxEyePitch, 1.0f);
 	const float NormEyeYaw = FMath::Clamp(EyeYaw / SafeMaxYaw, -1.0f, 1.0f);
@@ -329,22 +596,71 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	const float EyeUpVal = NormEyePitch > 0.0f ? NormEyePitch : 0.0f;
 	const float EyeDownVal = NormEyePitch < 0.0f ? -NormEyePitch : 0.0f;
 
-	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookLeftL"), EyeLeftVal);
-	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookLeftR"), EyeLeftVal);
-	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookRightL"), EyeRightVal);
-	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookRightR"), EyeRightVal);
-	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookUpL"), EyeUpVal);
-	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookUpR"), EyeUpVal);
-	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookDownL"), EyeDownVal);
-	Output.Curve.Set(TEXT("CTRL_expressions_eyeLookDownR"), EyeDownVal);
-	Output.Curve.Set(TEXT("eyeLookLeftL"), EyeLeftVal);
-	Output.Curve.Set(TEXT("eyeLookLeftR"), EyeLeftVal);
-	Output.Curve.Set(TEXT("eyeLookRightL"), EyeRightVal);
-	Output.Curve.Set(TEXT("eyeLookRightR"), EyeRightVal);
-	Output.Curve.Set(TEXT("eyeLookUpL"), EyeUpVal);
-	Output.Curve.Set(TEXT("eyeLookUpR"), EyeUpVal);
-	Output.Curve.Set(TEXT("eyeLookDownL"), EyeDownVal);
-	Output.Curve.Set(TEXT("eyeLookDownR"), EyeDownVal);
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_eyeLookLeftL")), FName(TEXT("CTRL_expressions_eyeLookLeftR")),
+		FName(TEXT("CTRL_L_eye_tx")), FName(TEXT("CTRL_R_eye_tx")),
+		FName(TEXT("eyeLookLeftL")), FName(TEXT("eyeLookLeftR")),
+		FName(TEXT("eyeLookLeftLeft")), FName(TEXT("eyeLookLeftRight")),
+		FName(TEXT("EyeLookLeftLeft")), FName(TEXT("EyeLookLeftRight"))
+	})
+	{
+		SetFaceCurve(Name, EyeLeftVal, false);
+	}
+	for (FName Name : {
+		FName(TEXT("cartilage_lod0_mesh__eye_lookLeft_L")), FName(TEXT("cartilage_lod0_mesh__eye_lookLeft_R"))
+	})
+	{
+		SetFaceCurve(Name, EyeLeftVal, true);
+	}
+
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_eyeLookRightL")), FName(TEXT("CTRL_expressions_eyeLookRightR")),
+		FName(TEXT("eyeLookRightL")), FName(TEXT("eyeLookRightR")),
+		FName(TEXT("eyeLookRightLeft")), FName(TEXT("eyeLookRightRight")),
+		FName(TEXT("EyeLookRightLeft")), FName(TEXT("EyeLookRightRight"))
+	})
+	{
+		SetFaceCurve(Name, EyeRightVal, false);
+	}
+	for (FName Name : {
+		FName(TEXT("cartilage_lod0_mesh__eye_lookRight_L")), FName(TEXT("cartilage_lod0_mesh__eye_lookRight_R"))
+	})
+	{
+		SetFaceCurve(Name, EyeRightVal, true);
+	}
+
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_eyeLookUpL")), FName(TEXT("CTRL_expressions_eyeLookUpR")),
+		FName(TEXT("CTRL_L_eye_ty")), FName(TEXT("CTRL_R_eye_ty")),
+		FName(TEXT("eyeLookUpL")), FName(TEXT("eyeLookUpR")),
+		FName(TEXT("eyeLookUpLeft")), FName(TEXT("eyeLookUpRight")),
+		FName(TEXT("EyeLookUpLeft")), FName(TEXT("EyeLookUpRight"))
+	})
+	{
+		SetFaceCurve(Name, EyeUpVal, false);
+	}
+	for (FName Name : {
+		FName(TEXT("cartilage_lod0_mesh__eye_lookUp_L")), FName(TEXT("cartilage_lod0_mesh__eye_lookUp_R"))
+	})
+	{
+		SetFaceCurve(Name, EyeUpVal, true);
+	}
+
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_eyeLookDownL")), FName(TEXT("CTRL_expressions_eyeLookDownR")),
+		FName(TEXT("eyeLookDownL")), FName(TEXT("eyeLookDownR")),
+		FName(TEXT("eyeLookDownLeft")), FName(TEXT("eyeLookDownRight")),
+		FName(TEXT("EyeLookDownLeft")), FName(TEXT("EyeLookDownRight"))
+	})
+	{
+		SetFaceCurve(Name, EyeDownVal, false);
+	}
+	for (FName Name : {
+		FName(TEXT("cartilage_lod0_mesh__eye_lookDown_L")), FName(TEXT("cartilage_lod0_mesh__eye_lookDown_R"))
+	})
+	{
+		SetFaceCurve(Name, EyeDownVal, true);
+	}
 
 	if (!bIsFaceInstance)
 	{

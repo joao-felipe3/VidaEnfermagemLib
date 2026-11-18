@@ -46,6 +46,10 @@ private:
 	float JawOpen = 0.0f;
 	float MouthPucker = 0.0f;
 	float MouthWide = 0.0f;
+	float LowerLipIn = 0.0f;
+	float LipsPress = 0.0f;
+	float UpperLipUp = 0.0f;
+	float TongueUp = 0.0f;
 	float Smile = 0.0f;
 	float Frown = 0.0f;
 	float BrowInnerUp = 0.0f;
@@ -134,6 +138,18 @@ public:
 
 	UPROPERTY(Transient)
 	float MouthWide = 0.0f;
+
+	UPROPERTY(Transient)
+	float LowerLipIn = 0.0f;
+
+	UPROPERTY(Transient)
+	float LipsPress = 0.0f;
+
+	UPROPERTY(Transient)
+	float UpperLipUp = 0.0f;
+
+	UPROPERTY(Transient)
+	float TongueUp = 0.0f;
 
 	UPROPERTY(Transient)
 	float Smile = 0.0f;
