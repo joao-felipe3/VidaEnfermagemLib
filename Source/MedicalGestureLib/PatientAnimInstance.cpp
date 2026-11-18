@@ -32,6 +32,8 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	MaxHeadYaw = Instance->MaxHeadYaw;
 	MaxHeadPitch = Instance->MaxHeadPitch;
 	MaxHeadPitchDown = Instance->MaxHeadPitchDown;
+	bInvertHeadPitch = Instance->bInvertHeadPitch;
+	HeadPitchOffset = Instance->HeadPitchOffset;
 	MaxEyeYaw = Instance->MaxEyeYaw;
 	MaxEyePitch = Instance->MaxEyePitch;
 	HeadSpeed = Instance->HeadSpeed;
@@ -794,20 +796,18 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 		RightShoulderLocal.AddToTranslation(RightShoulderParentRot.Inverse().RotateVector(FVector(0.0f, 0.0f, ShoulderLiftZ)));
 	}
 
-	// Ângulos até o alvo em Component Space a partir da orientação atual da cabeça na pose da animação:
-	// Na convenção padrão da Unreal Engine: +X é Frente, +Y é Direita, +Z é Cima
+	// Ângulos diretos até o alvo em Component Space da malha do paciente (+X = Frente, +Y = Direita, +Z = Cima)
 	const FVector Dir = (TargetCS - EyesCS).GetSafeNormal();
-	const FVector HeadForward = HeadCS.GetRotation().RotateVector(FVector::ForwardVector);
-	const FQuat AimQuat = FQuat::FindBetweenNormals(HeadForward, Dir);
-	const FRotator AimRot = AimQuat.Rotator();
-	const float FullTargetYaw = FMath::UnwindDegrees(AimRot.Yaw);
-	const float FullTargetPitch = FMath::UnwindDegrees(AimRot.Pitch);
+	const float DistXY = FMath::Sqrt(Dir.X * Dir.X + Dir.Y * Dir.Y);
+
+	const float FullTargetYaw = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+	const float RawTargetPitch = FMath::RadiansToDegrees(FMath::Atan2(Dir.Z, DistXY));
+	const float FullTargetPitch = (bInvertHeadPitch ? -RawTargetPitch : RawTargetPitch) + HeadPitchOffset;
 
 	const float TargetHeadYaw = FMath::Clamp(FullTargetYaw, -MaxHeadYaw, MaxHeadYaw);
 	const float TargetHeadPitch = FMath::Clamp(FullTargetPitch, -MaxHeadPitchDown, MaxHeadPitch);
 
-	const float DotForward = FVector::DotProduct(HeadForward, Dir);
-	const float WantedWeight = (DotForward > -0.2f && FMath::Abs(FullTargetYaw) < 110.0f) ? Engagement : 0.0f;
+	const float WantedWeight = (Dir.X > -0.2f && FMath::Abs(FullTargetYaw) < 110.0f) ? Engagement : 0.0f;
 	Weight = FMath::FInterpTo(Weight, WantedWeight, DeltaTime, 2.5f);
 
 	// Cabeça segue devagar com peso suave
@@ -815,6 +815,20 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float WantedHeadPitch = TargetHeadPitch * Weight;
 	HeadYaw = FMath::FInterpTo(HeadYaw, WantedHeadYaw, DeltaTime, HeadSpeed);
 	HeadPitch = FMath::FInterpTo(HeadPitch, WantedHeadPitch, DeltaTime, HeadSpeed);
+
+#if !(UE_BUILD_SHIPPING)
+	static float LastLogTime = 0.0f;
+	if (LifeTime - LastLogTime > 2.0f && Weight > 0.05f)
+	{
+		LastLogTime = LifeTime;
+		UE_LOG(LogTemp, Warning, TEXT("[PatientLookAt] TargetCS=(%.1f, %.1f, %.1f) EyesCS=(%.1f, %.1f, %.1f) Dir=(%.2f, %.2f, %.2f) FullYaw=%.1f RawPitch=%.1f FinalPitch=%.1f HeadPitch=%.1f EyePitch=%.1f Weight=%.2f"),
+			TargetCS.X, TargetCS.Y, TargetCS.Z,
+			EyesCS.X, EyesCS.Y, EyesCS.Z,
+			Dir.X, Dir.Y, Dir.Z,
+			FullTargetYaw, RawTargetPitch, FullTargetPitch,
+			HeadPitch, EyePitch, Weight);
+	}
+#endif
 
 	// Vida: balanço leve o tempo todo, acenos curtos acompanhando a fala e inclinação lateral (head tilt)
 	const float IdleYaw = 1.3f * FMath::Sin(LifeTime * 0.37f) + 0.6f * FMath::Sin(LifeTime * 0.89f);

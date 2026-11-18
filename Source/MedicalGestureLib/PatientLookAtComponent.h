@@ -63,6 +63,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "60"))
 	float MaxHeadPitchDown = 35.0f;
 
+	// Inverte o sinal da inclinação vertical (Pitch) caso a rotação no esqueleto vá na direção oposta
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits")
+	bool bInvertHeadPitch = false;
+
+	// Offset adicional em graus para a inclinação da cabeça (útil para elevar o queixo e compensar a curvatura sentada)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits")
+	float HeadPitchOffset = 0.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits", meta = (ClampMin = "0", ClampMax = "45"))
 	float MaxEyeYaw = 25.0f;
 

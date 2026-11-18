@@ -220,6 +220,8 @@ void UPatientLookAtComponent::EnsureInitialized() {
         Instance->MaxHeadYaw = MaxHeadYaw;
         Instance->MaxHeadPitch = MaxHeadPitch;
         Instance->MaxHeadPitchDown = MaxHeadPitchDown;
+        Instance->bInvertHeadPitch = bInvertHeadPitch;
+        Instance->HeadPitchOffset = HeadPitchOffset;
         Instance->MaxEyeYaw = MaxEyeYaw;
         Instance->MaxEyePitch = MaxEyePitch;
         Instance->HeadSpeed = HeadSpeed;
@@ -812,6 +814,8 @@ void UPatientLookAtComponent::TickComponent(
   Instance->MaxHeadYaw = MaxHeadYaw;
   Instance->MaxHeadPitch = MaxHeadPitch;
   Instance->MaxHeadPitchDown = MaxHeadPitchDown;
+  Instance->bInvertHeadPitch = bInvertHeadPitch;
+  Instance->HeadPitchOffset = HeadPitchOffset;
   Instance->MaxEyeYaw = MaxEyeYaw;
   Instance->MaxEyePitch = MaxEyePitch;
   Instance->HeadSpeed = HeadSpeed;
@@ -825,18 +829,18 @@ void UPatientLookAtComponent::TickComponent(
   // por Blueprint
   FVector Target = CustomTarget;
   if (Target.IsZero()) {
-    if (const APlayerCameraManager *Camera =
-            UGameplayStatics::GetPlayerCameraManager(this, 0)) {
-      Target = Camera->GetCameraLocation();
+    if (const APawn *PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0)) {
+      if (const UCameraComponent *Cam =
+              PlayerPawn->FindComponentByClass<UCameraComponent>()) {
+        Target = Cam->GetComponentLocation();
+      } else {
+        Target = PlayerPawn->GetPawnViewLocation();
+      }
     }
     if (Target.IsZero()) {
-      if (const APawn *PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0)) {
-        if (const UCameraComponent *Cam =
-                PlayerPawn->FindComponentByClass<UCameraComponent>()) {
-          Target = Cam->GetComponentLocation();
-        } else {
-          Target = PlayerPawn->GetPawnViewLocation();
-        }
+      if (const APlayerCameraManager *Camera =
+              UGameplayStatics::GetPlayerCameraManager(this, 0)) {
+        Target = Camera->GetCameraLocation();
       }
     }
     if (Target.IsZero()) {
