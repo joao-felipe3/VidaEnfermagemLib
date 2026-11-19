@@ -38,7 +38,7 @@ private:
 	float MaxHeadPitchDown = 35.0f;
 	bool bInvertHeadPitch = false;
 	float HeadPitchOffset = 0.0f;
-	float HeadYawOffset = 0.0f;
+	float HeadYawOffset = 2.0f;
 	float EyeYawOffset = 0.0f;
 	float EyePitchOffset = 0.0f;
 	float MaxEyeYaw = 25.0f;
@@ -117,7 +117,7 @@ public:
 	float MaxHeadPitchDown = 35.0f;
 	bool bInvertHeadPitch = false;
 	float HeadPitchOffset = 0.0f;
-	float HeadYawOffset = 0.0f;
+	float HeadYawOffset = 2.0f;
 	float EyeYawOffset = 0.0f;
 	float EyePitchOffset = 0.0f;
 	float MaxEyeYaw = 25.0f;

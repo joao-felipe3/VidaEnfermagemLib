@@ -71,9 +71,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits")
 	float HeadPitchOffset = 0.0f;
 
-	// Offset adicional em graus para ajuste horizontal (Yaw) da cabeça (positivo = vira para a direita, negativo = esquerda)
+	// Offset adicional em graus para ajuste horizontal (Yaw) da cabeça (positivo = vira para a esquerda do enfermeiro/tela, negativo = esquerda do paciente)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits")
-	float HeadYawOffset = 0.0f;
+	float HeadYawOffset = 2.0f;
 
 	// Offset adicional em graus para ajuste fino horizontal (Yaw) dos olhos
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt|Limits")
@@ -154,9 +154,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face", meta = (ClampMin = "0", ClampMax = "1"))
 	float GreetingSmile = 0.40f;
 
-	// Elevação sutil das sobrancelhas nos picos de fala conversacional
+	// Elevação expressiva das sobrancelhas nos picos de fala conversacional (prosódia)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face", meta = (ClampMin = "0", ClampMax = "1"))
-	float SpeechBrowRaise = 0.25f;
+	float SpeechBrowRaise = 0.45f;
 
 	// Força uma expressão por alguns segundos (ex.: BrowDown 0.8 ao ver a agulha). 0..1 cada
 	UFUNCTION(BlueprintCallable, Category = "Face")

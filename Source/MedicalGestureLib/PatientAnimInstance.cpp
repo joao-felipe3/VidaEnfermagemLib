@@ -351,45 +351,55 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, Frown, true);
 	}
 
-	// 5. Sobrancelha Medial (Brow Inner Up)
+	// 5. Sobrancelha Medial (Brow Inner Up) com assimetria anatômica sutil
+	const float BrowInL = FMath::Clamp(BrowInnerUp * 1.05f, 0.0f, 1.0f);
+	const float BrowInR = FMath::Clamp(BrowInnerUp * 0.95f, 0.0f, 1.0f);
 	for (FName Name : {
-		FName(TEXT("CTRL_expressions_browRaiseInL")), FName(TEXT("CTRL_expressions_browRaiseInR")),
-		FName(TEXT("CTRL_L_brow_raiseIn_ty")), FName(TEXT("CTRL_R_brow_raiseIn_ty")),
-		FName(TEXT("CTRL_L_brow_raiseIn")), FName(TEXT("CTRL_R_brow_raiseIn")),
-		FName(TEXT("browInnerUp")), FName(TEXT("browRaiseInL")), FName(TEXT("browRaiseInR")),
-		FName(TEXT("BrowInnerUp"))
+		FName(TEXT("CTRL_expressions_browRaiseInL")), FName(TEXT("CTRL_L_brow_raiseIn_ty")),
+		FName(TEXT("CTRL_L_brow_raiseIn")), FName(TEXT("browRaiseInL"))
 	})
 	{
-		SetFaceCurve(Name, BrowInnerUp, false);
+		SetFaceCurve(Name, BrowInL, false);
 	}
 	for (FName Name : {
-		FName(TEXT("head_lod0_mesh__brow_raiseIn_L")), FName(TEXT("head_lod0_mesh__brow_raiseIn_R")),
-		FName(TEXT("head_lod0_mesh__BraiseIn_Bdown__browInnerRaise_L")), FName(TEXT("head_lod0_mesh__BraiseIn_Bdown__browInnerRaise_R")),
-		FName(TEXT("head_wm1_browsRaiseInner_L")), FName(TEXT("head_wm1_browsRaiseInner_R"))
+		FName(TEXT("CTRL_expressions_browRaiseInR")), FName(TEXT("CTRL_R_brow_raiseIn_ty")),
+		FName(TEXT("CTRL_R_brow_raiseIn")), FName(TEXT("browRaiseInR"))
 	})
 	{
-		SetFaceCurve(Name, BrowInnerUp, true);
+		SetFaceCurve(Name, BrowInR, false);
 	}
+	SetFaceCurve(FName(TEXT("browInnerUp")), BrowInnerUp, false);
+	SetFaceCurve(FName(TEXT("BrowInnerUp")), BrowInnerUp, false);
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__brow_raiseIn_L")), BrowInL, true);
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__brow_raiseIn_R")), BrowInR, true);
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__BraiseIn_Bdown__browInnerRaise_L")), BrowInL, true);
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__BraiseIn_Bdown__browInnerRaise_R")), BrowInR, true);
+	SetFaceCurve(FName(TEXT("head_wm1_browsRaiseInner_L")), BrowInL, true);
+	SetFaceCurve(FName(TEXT("head_wm1_browsRaiseInner_R")), BrowInR, true);
 
-	// 6. Sobrancelha Lateral (Brow Outer Up)
+	// 6. Sobrancelha Lateral (Brow Outer Up) com assimetria anatômica sutil
+	const float BrowOutL = FMath::Clamp(BrowOuterUp * 1.06f, 0.0f, 1.0f);
+	const float BrowOutR = FMath::Clamp(BrowOuterUp * 0.94f, 0.0f, 1.0f);
 	for (FName Name : {
-		FName(TEXT("CTRL_expressions_browRaiseOuterL")), FName(TEXT("CTRL_expressions_browRaiseOuterR")),
-		FName(TEXT("CTRL_L_brow_raiseOut_ty")), FName(TEXT("CTRL_R_brow_raiseOut_ty")),
-		FName(TEXT("CTRL_L_brow_raiseOut")), FName(TEXT("CTRL_R_brow_raiseOut")),
-		FName(TEXT("browOuterUpLeft")), FName(TEXT("browOuterUpRight")),
-		FName(TEXT("browRaiseOuterL")), FName(TEXT("browRaiseOuterR")),
-		FName(TEXT("BrowOuterUpLeft")), FName(TEXT("BrowOuterUpRight"))
+		FName(TEXT("CTRL_expressions_browRaiseOuterL")), FName(TEXT("CTRL_L_brow_raiseOut_ty")),
+		FName(TEXT("CTRL_L_brow_raiseOut")), FName(TEXT("browRaiseOuterL")),
+		FName(TEXT("browOuterUpLeft")), FName(TEXT("BrowOuterUpLeft"))
 	})
 	{
-		SetFaceCurve(Name, BrowOuterUp, false);
+		SetFaceCurve(Name, BrowOutL, false);
 	}
 	for (FName Name : {
-		FName(TEXT("head_lod0_mesh__brow_raiseOuter_left")), FName(TEXT("head_lod0_mesh__brow_raiseOuter_right")),
-		FName(TEXT("head_wm1_browsRaiseOuter_L")), FName(TEXT("head_wm1_browsRaiseOuter_R"))
+		FName(TEXT("CTRL_expressions_browRaiseOuterR")), FName(TEXT("CTRL_R_brow_raiseOut_ty")),
+		FName(TEXT("CTRL_R_brow_raiseOut")), FName(TEXT("browRaiseOuterR")),
+		FName(TEXT("browOuterUpRight")), FName(TEXT("BrowOuterUpRight"))
 	})
 	{
-		SetFaceCurve(Name, BrowOuterUp, true);
+		SetFaceCurve(Name, BrowOutR, false);
 	}
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__brow_raiseOuter_left")), BrowOutL, true);
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__brow_raiseOuter_right")), BrowOutR, true);
+	SetFaceCurve(FName(TEXT("head_wm1_browsRaiseOuter_L")), BrowOutL, true);
+	SetFaceCurve(FName(TEXT("head_wm1_browsRaiseOuter_R")), BrowOutR, true);
 
 	// 7. Sobrancelha Franzida (Brow Down)
 	for (FName Name : {
@@ -451,6 +461,29 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	})
 	{
 		SetFaceCurve(Name, CheekRaise, true);
+	}
+
+	// 9b. Sulco Nasolabial e Modíolo / Dimple (volume orofacial vivo na fala e no sorriso)
+	const float NasolabialVal = FMath::Clamp(0.50f * CheekRaise + 0.35f * Smile + 0.30f * Speech, 0.0f, 0.85f);
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_noseNasolabialDeepenL")), FName(TEXT("CTRL_expressions_noseNasolabialDeepenR")),
+		FName(TEXT("CTRL_L_nose_nasolabialDeepen_ty")), FName(TEXT("CTRL_R_nose_nasolabialDeepen_ty")),
+		FName(TEXT("CTRL_L_nose_nasolabialDeepen")), FName(TEXT("CTRL_R_nose_nasolabialDeepen"))
+	})
+	{
+		SetFaceCurve(Name, NasolabialVal, false);
+	}
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__nose_nasolabialDeepen_left")), NasolabialVal, true);
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__nose_nasolabialDeepen_right")), NasolabialVal, true);
+
+	const float DimpleVal = FMath::Clamp(0.30f * Smile + 0.20f * Speech, 0.0f, 0.65f);
+	for (FName Name : {
+		FName(TEXT("CTRL_expressions_mouthDimpleL")), FName(TEXT("CTRL_expressions_mouthDimpleR")),
+		FName(TEXT("CTRL_L_mouth_dimple_ty")), FName(TEXT("CTRL_R_mouth_dimple_ty")),
+		FName(TEXT("CTRL_L_mouth_dimple")), FName(TEXT("CTRL_R_mouth_dimple"))
+	})
+	{
+		SetFaceCurve(Name, DimpleVal, false);
 	}
 
 	// 10. Enrugamento Nasal (Nose Wrinkle)
@@ -757,7 +790,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float PosturePitch = 0.40f * FMath::Sin(PosturePhase * 0.7f + 0.8f);
 
 	// 3. GESTOS CLAVICULARES CONVERSACIONAIS (Micro-elevação de ombros em ênfase de fala)
-	const float SpeechShrug = FMath::Clamp(Speech * 0.9f, 0.0f, 1.0f) * (0.45f + 0.25f * FMath::Sin(LifeTime * 3.8f));
+	const float SpeechShrug = FMath::Clamp(Speech * 2.2f, 0.0f, 1.0f) * (0.55f + 0.25f * FMath::Sin(LifeTime * 3.8f));
 
 	const float TotalSpinePitch = (BreathCurve * 0.85f * SighFactor) + PosturePitch;
 	const float TotalSpineRoll = PostureRoll;
@@ -847,12 +880,14 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float IdlePitch = 0.4f * FMath::Sin(LifeTime * 0.53f);
 	const float IdleRoll = 0.3f * FMath::Sin(LifeTime * 0.29f + 0.5f);
 
-	// Gesticulação conversacional ativa:
-	// - Aceno suave de cabeça (nod afirmativo e ênfase silábica - sutil e focado)
-	const float TalkPitch = 0.8f * Speech + 0.4f * Speech * FMath::Sin(LifeTime * 4.6f);
-	const float TalkYaw = 0.2f * Speech * FMath::Sin(LifeTime * 1.5f);
-	// - Inclinação lateral de escuta/atenção (micro-tilt suave)
-	const float TalkRoll = 0.3f * Speech * FMath::Sin(LifeTime * 1.1f + 0.8f);
+	// Gesticulação conversacional ativa e prosódica ao responder:
+	// - Aceno natural de cabeça (nod afirmativo e ênfase silábica: 1.8° a 3.2° orgânico e visível)
+	const float SpeechNorm = FMath::Clamp(Speech / 0.28f, 0.0f, 1.0f);
+	const float TalkPitch = (2.2f * SpeechNorm + 1.2f * FMath::Sin(LifeTime * 4.2f)) * (Speech > 0.03f ? 1.0f : 0.0f);
+	// - Micro-giro de cabeça ao pontuar frases (~1.0°)
+	const float TalkYaw = 1.0f * FMath::Sin(LifeTime * 2.1f) * (Speech > 0.03f ? 1.0f : 0.0f);
+	// - Inclinação lateral de pensamento / atenção conversacional (~0.8°)
+	const float TalkRoll = 0.8f * FMath::Sin(LifeTime * 1.4f + 0.7f) * (Speech > 0.03f ? 1.0f : 0.0f);
 
 	const float TotalYaw = HeadYaw + IdleYaw + TalkYaw;
 	const float TotalPitch = HeadPitch + IdlePitch + TalkPitch;

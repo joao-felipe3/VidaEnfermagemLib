@@ -329,13 +329,13 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
   // Atividade de fala: transição suave entre estado de escuta e modo de
   // conversação ativa
   SpeechActivity = FMath::FInterpTo(SpeechActivity, bSpeaking ? 1.0f : 0.0f,
-                                    DeltaTime, 4.0f);
+                                    DeltaTime, 5.0f);
 
-  // Picos de ênfase na fala (prosódia) baseados na abertura da boca / energia
-  // sonora
-  const float SpeechInput =
-      bSpeaking ? FMath::Clamp(Speech * 1.2f, 0.0f, 1.0f) : 0.0f;
-  SpeechPeak = FMath::Max(SpeechPeak - DeltaTime * 2.5f, SpeechInput);
+  // Normalização do envelope de fala para o range coloquial natural (0.05 a 0.35)
+  // Permite que picos de ênfase silábica atinjam o range completo 0.0..1.0
+  const float NormSpeech = FMath::Clamp(Speech / 0.28f, 0.0f, 1.0f);
+  const float SpeechInput = bSpeaking ? NormSpeech : 0.0f;
+  SpeechPeak = FMath::Max(SpeechPeak - DeltaTime * 2.8f, SpeechInput);
 
   // Ciclo de respiração e micro-movimentos orgânicos (o paciente está vivo e
   // respira o tempo todo)
@@ -369,48 +369,50 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
     }
   }
 
+  // Tratamento de expressão forçada / clínica como baseline emocional (não congela a musculatura)
+  float ForcedSmile = 0.0f;
+  float ForcedBrowUp = 0.0f;
+  float ForcedBrowDown = 0.0f;
+  if (ExpressionTime > 0.0f) {
+    ExpressionTime -= DeltaTime;
+    const float BlendIn = FMath::Clamp(ExpressionTime / 0.35f, 0.0f, 1.0f);
+    ForcedSmile = ForcedExpression.X * BlendIn;
+    ForcedBrowUp = ForcedExpression.Y * BlendIn;
+    ForcedBrowDown = ForcedExpression.Z * BlendIn;
+  }
+
   // 1. SORRISO E BOCHECHAS (Smile / CheekRaiser):
-  // - Estado normal: repouso sutil e natural (BaseSmile ~ 0.08, lábios
-  // selados), com acolhimento educado ao cumprimentar (Greeting ~ 0.35)
-  // - Falando: bochechas flexionam sutilmente com a articulação (+0.10*Speech +
-  // 0.08*SpeechPeak)
-  const float RestSmile = Engagement * (BaseSmile + IdleSmileShift) +
-                          BreathMicroSmile + GreetingSmile * Greeting;
-  const float SpeechSmileMod = 0.10f * Speech + 0.08f * SpeechPeak;
+  // - Estado normal: repouso sutil e natural, com acolhimento educado ao cumprimentar
+  // - Falando: leve flexão e modulação de simpatia conversacional
+  const float BaseSmileCombined = FMath::Max(
+      Engagement * (BaseSmile + IdleSmileShift) + BreathMicroSmile + GreetingSmile * Greeting,
+      ForcedSmile);
+  const float SpeechSmileMod = 0.12f * NormSpeech + 0.08f * SpeechPeak;
   float WantedSmile =
-      FMath::Clamp(RestSmile + SpeechActivity * SpeechSmileMod, 0.0f, 0.40f);
+      FMath::Clamp(BaseSmileCombined + SpeechActivity * SpeechSmileMod, 0.0f, 0.40f);
 
   // 2. SOBRANCELHAS ERGUIDAS (BrowUp):
-  // - Estado normal: sobrancelhas relaxadas no repouso com micro-elevação
-  // atenta viva (ThoughtWave)
-  // - Saudação: arqueamento caloroso e acolhedor (0.42 * Greeting)
-  // - Falando: acentuação conversacional elegante e legível
-  // (0.22*SpeechActivity + SpeechBrowRaise*SpeechPeak)
-  const float IdleBrowUp = FMath::Max(IdleAttentiveLift, 0.42f * Greeting);
-  const float SpeechBrowUp = 0.22f * SpeechActivity +
-                             (SpeechBrowRaise * 0.90f) * SpeechPeak +
-                             0.08f * FMath::Sin(Now * 3.5f) * Speech;
+  // - Prosódia conversacional viva nos picos silábicos e ênfase da fala (AU1 + AU2)
+  // - Elevação expressiva (0.35 a 0.55) que acompanha o ritmo da resposta do paciente
+  const float TargetBaseBrowUp = FMath::Max(IdleAttentiveLift, FMath::Max(0.42f * Greeting, ForcedBrowUp));
+  const float SpeechBrowUp = 0.28f * SpeechActivity +
+                             (SpeechBrowRaise * 0.70f) * SpeechPeak +
+                             0.10f * FMath::Sin(Now * 4.2f) * SpeechActivity;
   float WantedBrowUp =
-      FMath::Clamp(FMath::Max(IdleBrowUp, SpeechBrowUp), 0.0f, 0.70f);
+      FMath::Clamp(FMath::Max(TargetBaseBrowUp, SpeechBrowUp), 0.0f, 0.75f);
 
   // 3. PREOCUPAÇÃO / CONCENTRAÇÃO (BrowDown):
   // - Estado normal: leve concentração médica de fundo
-  // - Ao sorrir ou cumprimentar: o músculo corrugador relaxa organicamente
-  const float BaseConcernAdjusted =
-      BaseConcern + BreathMicroConcern + IdleConcernShift;
-  const float SpeakingConcernRelief = 0.12f * SpeechPeak;
+  // - Ao sorrir ou falar com ênfase: o músculo corrugador relaxa organicamente
+  const float TargetBaseBrowDown = FMath::Max(
+      BaseConcern + BreathMicroConcern + IdleConcernShift,
+      ForcedBrowDown);
+  const float SpeakingConcernRelief = 0.16f * SpeechPeak * (ForcedBrowDown < 0.2f ? 1.0f : 0.3f);
   const float SmileConcernRelief = 0.28f * WantedSmile;
   float WantedBrowDown = FMath::Clamp(
-      (BaseConcernAdjusted - SpeakingConcernRelief - SmileConcernRelief) *
+      (TargetBaseBrowDown - SpeakingConcernRelief - SmileConcernRelief) *
           (1.0f - 0.35f * Greeting),
       0.0f, 0.65f);
-
-  if (ExpressionTime > 0.0f) {
-    ExpressionTime -= DeltaTime;
-    WantedSmile = ForcedExpression.X;
-    WantedBrowUp = ForcedExpression.Y;
-    WantedBrowDown = ForcedExpression.Z;
-  }
 
   Smile = FMath::FInterpTo(Smile, WantedSmile, DeltaTime, 5.0f);
   BrowUp = FMath::FInterpTo(BrowUp, WantedBrowUp, DeltaTime, 8.0f);
@@ -420,14 +422,14 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
   // - Tônus de atenção vivo de fundo (elimina o efeito de manequim estático e
   // olhar esbugalhado)
   const float BaseAttentiveSquint =
-      Engagement * (0.12f + IdleAttentiveLift * 0.35f);
+      Engagement * (0.10f + IdleAttentiveLift * 0.30f);
   // - Sorriso Duchenne autêntico nos cantos dos olhos
-  const float SmileDuchenneSquint = Smile * 0.45f;
+  const float SmileDuchenneSquint = Smile * 0.42f;
   // - Expressividade dinâmica de fala (a musculatura periocular flexiona com a
   // ênfase silábica)
-  const float SpeechSquint = 0.16f * SpeechActivity + 0.32f * SpeechPeak;
+  const float SpeechSquint = 0.20f * SpeechActivity + 0.25f * SpeechPeak;
   // - Concentração / preocupação clínica
-  const float ConcernSquint = BrowDown * 0.25f;
+  const float ConcernSquint = BrowDown * 0.22f;
 
   const float WantedSquint = FMath::Clamp(
       BaseAttentiveSquint + SmileDuchenneSquint + SpeechSquint + ConcernSquint,
@@ -445,15 +447,15 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
   }
 
   // 6. SOBRANCELHA MEDIAL / BROW INNER UP (AU1 Frontalis pars medialis):
-  // - Elevação da ponta interna: vulnerabilidade, preocupação clínica, empatia
-  // ou dor
+  // - Elevação da ponta interna: empatia, sinceridade conversacional, atenção ou preocupação
   const float IdleBrowInnerUp =
-      0.50f * BaseConcernAdjusted + 0.35f * IdleAttentiveLift;
-  const float SpeechBrowInnerUp = 0.12f * SpeechActivity + 0.18f * SpeechPeak;
+      0.45f * TargetBaseBrowDown + 0.30f * IdleAttentiveLift;
+  const float SpeechBrowInnerUp =
+      0.22f * SpeechActivity + 0.28f * SpeechPeak + 0.08f * FMath::Sin(Now * 3.8f + 0.5f) * SpeechActivity;
   const float ClinicalBrowInnerUp = 0.85f * ForcedConcern + 0.45f * ForcedPain;
   const float WantedBrowInnerUp = FMath::Clamp(
       FMath::Max(IdleBrowInnerUp, SpeechBrowInnerUp) + ClinicalBrowInnerUp,
-      0.0f, 0.90f);
+      0.0f, 0.85f);
 
   // 7. COMISSURA LABIAL / MOUTH FROWN (AU15 Depressor anguli oris):
   // - Rebaixamento dos cantos da boca: tristeza, dor, desânimo ou incerteza
@@ -485,17 +487,17 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
       0.80f * ForcedHesitation + 0.25f * ForcedConcern;
   const float IdleThoughtChin =
       (ThoughtWave < -0.15f) ? (-ThoughtWave - 0.15f) * 0.25f : 0.0f;
-  const float SpeechChinRaise = 0.10f * SpeechActivity;
+  const float SpeechChinRaise = 0.16f * SpeechActivity + 0.12f * SpeechPeak;
   const float WantedChinRaise = FMath::Clamp(
       ClinicalChinRaise + IdleThoughtChin + SpeechChinRaise, 0.0f, 0.80f);
 
-  // 10. COMPRESSÃO DAS BOCHECHAS / CHEEK COMPRESS (AU14 Buccinator & Modiolus):
+  // 10. COMPRESSÃO DAS BOCHECHAS E ELEVAÇÃO MALAR (AU6 CheekRaiser + AU14 Buccinator):
   // - Tônus bucal ativo: sustentação do volume orofacial na fala, modíolo no
   // sorriso e tensão na hesitação
-  const float SpeechCheekCompress = 0.28f * SpeechActivity + 0.22f * SpeechPeak;
+  const float SpeechCheekCompress = 0.28f * SpeechActivity + 0.28f * SpeechPeak;
   const float ClinicalCheekCompress =
       0.50f * ForcedHesitation + 0.30f * ForcedPain;
-  const float SmileCheekCompress = 0.20f * WantedSmile;
+  const float SmileCheekCompress = 0.30f * WantedSmile;
   const float WantedCheekCompress = FMath::Clamp(
       SpeechCheekCompress + ClinicalCheekCompress + SmileCheekCompress, 0.0f,
       0.85f);
@@ -661,6 +663,32 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
        TEXT("head_lod0_mesh__eye_cheekRaise_L"),
        TEXT("head_lod0_mesh__eye_cheekRaise_R")},
       CheekCompress);
+
+  // 10b. Sulco Nasolabial e Modíolo / Dimple (esculpem a face na fala e simpatia)
+  const float NasolabialVal = FMath::Clamp(
+      0.45f * CheekCompress + 0.35f * Smile + 0.25f * SpeechActivity, 0.0f,
+      0.85f);
+  SetFaceValue(TargetFace,
+               {TEXT("CTRL_expressions_noseNasolabialDeepenL"),
+                TEXT("CTRL_expressions_noseNasolabialDeepenR"),
+                TEXT("CTRL_L_nose_nasolabialDeepen_ty"),
+                TEXT("CTRL_R_nose_nasolabialDeepen_ty"),
+                TEXT("CTRL_L_nose_nasolabialDeepen"),
+                TEXT("CTRL_R_nose_nasolabialDeepen"),
+                TEXT("head_lod0_mesh__nose_nasolabialDeepen_left"),
+                TEXT("head_lod0_mesh__nose_nasolabialDeepen_right")},
+               NasolabialVal);
+
+  const float DimpleVal =
+      FMath::Clamp(0.30f * Smile + 0.20f * SpeechActivity, 0.0f, 0.65f);
+  SetFaceValue(TargetFace,
+               {TEXT("CTRL_expressions_mouthDimpleL"),
+                TEXT("CTRL_expressions_mouthDimpleR"),
+                TEXT("CTRL_L_mouth_dimple_ty"),
+                TEXT("CTRL_R_mouth_dimple_ty"),
+                TEXT("CTRL_L_mouth_dimple"),
+                TEXT("CTRL_R_mouth_dimple")},
+               DimpleVal);
 
   // Olhar dos olhos (Gaze tracking nos morph targets e curvas do MetaHuman e
   // Mixamo)
