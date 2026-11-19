@@ -184,6 +184,9 @@ public:
   bool IsSpeaking() const;
 
   UFUNCTION(BlueprintPure, Category = "Voice")
+  FName GetCurrentLine() const { return CurrentLine; }
+
+  UFUNCTION(BlueprintPure, Category = "Voice")
   FText GetLineText(FName LineId) const;
 
   // Fala a linha cuja coluna Disparo é igual ao texto; se o paciente já estiver

@@ -17,6 +17,17 @@ class USkeletalMeshComponent;
 //
 // No BeginPlay troca a animação da malha por UPatientAnimInstance, que toca a mesma pose base
 // (a "Anim to Play" configurada na cena, ex.: Sitted) e aplica o olhar por cima.
+// Tom emocional da fala e reação do paciente
+UENUM(BlueprintType)
+enum class EPatientEmotionTone : uint8
+{
+	Neutral UMETA(DisplayName = "Neutro / Cooperativo"),
+	Confused UMETA(DisplayName = "Confuso / Incerteza / Estranhamento"),
+	Anxious UMETA(DisplayName = "Ansioso / Apreensivo com Agulha"),
+	Defensive UMETA(DisplayName = "Alerta / Defensivo / Sobressalto"),
+	Relieved UMETA(DisplayName = "Aliviado / Tranquilo / Acolhedor")
+};
+
 UCLASS(ClassGroup = (Animation), meta = (BlueprintSpawnableComponent))
 class MEDICALGESTURELIB_API UPatientLookAtComponent : public UActorComponent
 {
@@ -158,6 +169,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face", meta = (ClampMin = "0", ClampMax = "1"))
 	float SpeechBrowRaise = 0.45f;
 
+	// Tom emocional ativo que modula as expressões faciais
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Emotion")
+	EPatientEmotionTone CurrentEmotionTone = EPatientEmotionTone::Neutral;
+
+	// Força um tom emocional específico (Duration < 0 mantém ativo enquanto durar a fala atual)
+	UFUNCTION(BlueprintCallable, Category = "Face|Emotion")
+	void SetEmotionTone(EPatientEmotionTone NewTone, float Duration = -1.0f);
+
+	// Obtém o tom emocional atualmente ativo
+	UFUNCTION(BlueprintPure, Category = "Face|Emotion")
+	EPatientEmotionTone GetEmotionTone() const { return CurrentEmotionTone; }
+
+	// Detecta o tom emocional a partir do identificador da fala e seu texto
+	UFUNCTION(BlueprintPure, Category = "Face|Emotion")
+	static EPatientEmotionTone DetectEmotionFromLine(FName LineId, const FString& LineText);
+
 	// Força uma expressão por alguns segundos (ex.: BrowDown 0.8 ao ver a agulha). 0..1 cada
 	UFUNCTION(BlueprintCallable, Category = "Face")
 	void SetExpression(float Smile, float BrowUp, float BrowDown, float Duration = 2.0f);
@@ -223,4 +250,8 @@ private:
 	float SpeechPeak = 0.0f;
 	float SpeechActivity = 0.0f;
 	bool bWasSpeaking = false;
+	float EmotionToneDuration = 0.0f;
+	float QuizzicalAsym = 0.0f;
+	float EmotionHeadRoll = 0.0f;
+	float EmotionHeadPitch = 0.0f;
 };

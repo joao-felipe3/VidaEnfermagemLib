@@ -73,6 +73,9 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	CheekRaise = Instance->CheekRaise;
 	NoseWrinkle = Instance->NoseWrinkle;
 	ChinRaise = Instance->ChinRaise;
+	QuizzicalAsym = Instance->QuizzicalAsym;
+	EmotionHeadRoll = Instance->EmotionHeadRoll;
+	EmotionHeadPitch = Instance->EmotionHeadPitch;
 	bIsFaceInstance = Instance->bIsFaceInstance;
 
 	// Quando executando na malha Face (MetaHuman), copia a pose e mapa de ossos da malha do corpo (Body)
@@ -351,9 +354,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, Frown, true);
 	}
 
-	// 5. Sobrancelha Medial (Brow Inner Up) com assimetria anatômica sutil
-	const float BrowInL = FMath::Clamp(BrowInnerUp * 1.05f, 0.0f, 1.0f);
-	const float BrowInR = FMath::Clamp(BrowInnerUp * 0.95f, 0.0f, 1.0f);
+	// 5. Sobrancelha Medial (Brow Inner Up) com assimetria anatômica e inquisitiva
+	const float BrowInL = FMath::Clamp(BrowInnerUp * 1.05f + QuizzicalAsym * 0.15f, 0.0f, 1.0f);
+	const float BrowInR = FMath::Clamp(BrowInnerUp * 0.95f - QuizzicalAsym * 0.10f, 0.0f, 1.0f);
 	for (FName Name : {
 		FName(TEXT("CTRL_expressions_browRaiseInL")), FName(TEXT("CTRL_L_brow_raiseIn_ty")),
 		FName(TEXT("CTRL_L_brow_raiseIn")), FName(TEXT("browRaiseInL"))
@@ -377,9 +380,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	SetFaceCurve(FName(TEXT("head_wm1_browsRaiseInner_L")), BrowInL, true);
 	SetFaceCurve(FName(TEXT("head_wm1_browsRaiseInner_R")), BrowInR, true);
 
-	// 6. Sobrancelha Lateral (Brow Outer Up) com assimetria anatômica sutil
-	const float BrowOutL = FMath::Clamp(BrowOuterUp * 1.06f, 0.0f, 1.0f);
-	const float BrowOutR = FMath::Clamp(BrowOuterUp * 0.94f, 0.0f, 1.0f);
+	// 6. Sobrancelha Lateral (Brow Outer Up) com assimetria anatômica e arqueamento inquisitivo (Quizzical Brow)
+	const float BrowOutL = FMath::Clamp(BrowOuterUp * 1.06f + QuizzicalAsym * 0.35f, 0.0f, 1.0f);
+	const float BrowOutR = FMath::Clamp(BrowOuterUp * 0.94f - QuizzicalAsym * 0.15f, 0.0f, 1.0f);
 	for (FName Name : {
 		FName(TEXT("CTRL_expressions_browRaiseOuterL")), FName(TEXT("CTRL_L_brow_raiseOut_ty")),
 		FName(TEXT("CTRL_L_brow_raiseOut")), FName(TEXT("browRaiseOuterL")),
@@ -890,8 +893,8 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	const float TalkRoll = 0.8f * FMath::Sin(LifeTime * 1.4f + 0.7f) * (Speech > 0.03f ? 1.0f : 0.0f);
 
 	const float TotalYaw = HeadYaw + IdleYaw + TalkYaw;
-	const float TotalPitch = HeadPitch + IdlePitch + TalkPitch;
-	const float TotalRoll = IdleRoll + TalkRoll;
+	const float TotalPitch = HeadPitch + IdlePitch + TalkPitch + EmotionHeadPitch;
+	const float TotalRoll = IdleRoll + TalkRoll + EmotionHeadRoll;
 
 	// Micro-tremor nistágmico fisiológico contínuo (~1.4 Hz, micromovimento foveal essencial)
 	const float EyeTremorX = 0.08f * FMath::Sin(LifeTime * 8.8f) + 0.04f * FMath::Sin(LifeTime * 23.0f);

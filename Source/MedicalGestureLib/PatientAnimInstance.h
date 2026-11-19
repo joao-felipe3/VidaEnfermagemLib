@@ -84,6 +84,9 @@ private:
 	float HeadPitch = 0.0f;
 	float EyeYaw = 0.0f;
 	float EyePitch = 0.0f;
+	float QuizzicalAsym = 0.0f;
+	float EmotionHeadRoll = 0.0f;
+	float EmotionHeadPitch = 0.0f;
 	FVector2D Saccade = FVector2D::ZeroVector;
 	float NextSaccade = 0.0f;
 	FRandomStream Random{ 1978 };
@@ -189,6 +192,15 @@ public:
 
 	UPROPERTY(Transient)
 	float ChinRaise = 0.0f;
+
+	UPROPERTY(Transient)
+	float QuizzicalAsym = 0.0f;
+
+	UPROPERTY(Transient)
+	float EmotionHeadRoll = 0.0f;
+
+	UPROPERTY(Transient)
+	float EmotionHeadPitch = 0.0f;
 
 	// Rotação calculada dos olhos (graus) para direcionar os morph targets no UPatientLookAtComponent
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "LookAt")

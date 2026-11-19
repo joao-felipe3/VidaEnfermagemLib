@@ -828,8 +828,11 @@ void UPatientVoiceEvaluationComponent::OnEvaluateResponseReceived(
     }
 
     if (PatientLookAt.IsValid()) {
-      // Paciente acolhe com leve simpatia e alívio
-      PatientLookAt->SetExpression(0.35f, 0.20f, 0.0f, 2.5f);
+      // Paciente expressa o tom emocional de acordo com a fala (alívio, acolhimento, etc.)
+      const EPatientEmotionTone Tone = UPatientLookAtComponent::DetectEmotionFromLine(
+          CurrentQ.PassedVoiceLine,
+          PatientVoice.IsValid() ? PatientVoice->GetLineText(CurrentQ.PassedVoiceLine).ToString() : FString());
+      PatientLookAt->SetEmotionTone(Tone);
     }
 
     if (bAutoAdvanceOnPass) {
@@ -837,8 +840,8 @@ void UPatientVoiceEvaluationComponent::OnEvaluateResponseReceived(
     }
   } else if (Result.Status == TEXT("retry")) {
     if (PatientLookAt.IsValid()) {
-      // Paciente demonstra hesitação e dúvida facial (ChinRaise / BrowInnerUp)
-      PatientLookAt->SetClinicalReaction(0.0f, 0.40f, 0.60f, 2.0f);
+      // Paciente demonstra hesitação e dúvida facial (rosto enrugado na testa/nariz, incerteza)
+      PatientLookAt->SetEmotionTone(EPatientEmotionTone::Confused, 2.5f);
     }
   } else // Falhou nos critérios obrigatórios
   {
@@ -848,8 +851,11 @@ void UPatientVoiceEvaluationComponent::OnEvaluateResponseReceived(
     }
 
     if (PatientLookAt.IsValid()) {
-      // Paciente demonstra estranhamento ou preocupação
-      PatientLookAt->SetClinicalReaction(0.0f, 0.55f, 0.45f, 2.5f);
+      // Paciente demonstra tom de estranhamento, confusão ou defensivo de acordo com a resposta
+      const EPatientEmotionTone Tone = UPatientLookAtComponent::DetectEmotionFromLine(
+          CurrentQ.FailedVoiceLine,
+          PatientVoice.IsValid() ? PatientVoice->GetLineText(CurrentQ.FailedVoiceLine).ToString() : FString());
+      PatientLookAt->SetEmotionTone(Tone);
     }
   }
 

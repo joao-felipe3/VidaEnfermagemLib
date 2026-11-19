@@ -272,6 +272,72 @@ void UPatientLookAtComponent::SetClinicalReaction(float InPain, float InConcern,
   ClinicalReactionTime = Duration;
 }
 
+EPatientEmotionTone UPatientLookAtComponent::DetectEmotionFromLine(FName LineId, const FString& LineText) {
+  const FString LineStr = LineId.ToString().ToLower();
+  const FString TextLower = LineText.ToLower();
+
+  // 1. Confusão / Incerteza / Estranhamento:
+  // - P0_maos_sujas ("Ué... a senhora não vai lavar as mãos antes, não?")
+  // - P2_pergunta_sugestiva ("Hã? Ah... é, sim, sou eu.")
+  // - P3_alergia_generica ("Alergia? Hum... só a camarão, eu acho.")
+  // - P6_sem_verificacao ("Ué... mas não precisa saber se eu tô em jejum, não?")
+  // - P3_alergia_alcool ("A álcool? Não, não tenho, não.")
+  if (LineStr.Contains(TEXT("maos_sujas")) ||
+      LineStr.Contains(TEXT("sugestiva")) ||
+      LineStr.Contains(TEXT("generica")) ||
+      LineStr.Contains(TEXT("sem_verificacao")) ||
+      LineStr.Contains(TEXT("confus")) ||
+      LineStr.Contains(TEXT("duvida")) ||
+      LineStr.Contains(TEXT("incerteza")) ||
+      TextLower.StartsWith(TEXT("ué")) ||
+      TextLower.StartsWith(TEXT("ue")) ||
+      TextLower.StartsWith(TEXT("hã")) ||
+      TextLower.StartsWith(TEXT("ha?")) ||
+      TextLower.Contains(TEXT("alergia? hum")) ||
+      TextLower.Contains(TEXT("a álcool?")) ||
+      TextLower.Contains(TEXT("não precisa saber"))) {
+    return EPatientEmotionTone::Confused;
+  }
+
+  // 2. Alerta / Defensivo / Sobressalto:
+  // - P5_sem_consentimento ("Opa, opa, calma aí! Ninguém me perguntou nada ainda.")
+  if (LineStr.Contains(TEXT("sem_consentimento")) ||
+      LineStr.Contains(TEXT("defensiv")) ||
+      LineStr.Contains(TEXT("alerta")) ||
+      TextLower.Contains(TEXT("calma aí")) ||
+      TextLower.Contains(TEXT("opa, opa"))) {
+    return EPatientEmotionTone::Defensive;
+  }
+
+  // 3. Ansioso / Apreensivo com agulha:
+  // - P1_acolhimento ("...só um pouquinho ansioso com o exame, sabe?")
+  // - P4_coleta_vacuo ("...Mas, vou ser sincero... não gosto muito de agulha, não.")
+  if (LineStr.Contains(TEXT("vacuo")) ||
+      LineStr.Contains(TEXT("ansios")) ||
+      LineStr.Contains(TEXT("agulha")) ||
+      TextLower.Contains(TEXT("não gosto muito de agulha")) ||
+      TextLower.Contains(TEXT("ansioso"))) {
+    return EPatientEmotionTone::Anxious;
+  }
+
+  // 4. Aliviado / Agradecido / Tranquilo:
+  // - P4_explicacao_ok ("Ah, entendi. Obrigado por explicar, viu? Assim eu fico mais tranquilo.")
+  if (LineStr.Contains(TEXT("explicacao_ok")) ||
+      LineStr.Contains(TEXT("aliviad")) ||
+      LineStr.Contains(TEXT("tranquil")) ||
+      TextLower.Contains(TEXT("mais tranquilo")) ||
+      TextLower.Contains(TEXT("obrigado por explicar"))) {
+    return EPatientEmotionTone::Relieved;
+  }
+
+  return EPatientEmotionTone::Neutral;
+}
+
+void UPatientLookAtComponent::SetEmotionTone(EPatientEmotionTone NewTone, float Duration) {
+  CurrentEmotionTone = NewTone;
+  EmotionToneDuration = Duration;
+}
+
 void UPatientLookAtComponent::Blink() {
   if (BlinkTime < 0.0f) {
     BlinkTime = 0.0f;
@@ -369,6 +435,93 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
     }
   }
 
+  // Gestão da duração do tom emocional
+  if (EmotionToneDuration > 0.0f) {
+    EmotionToneDuration -= DeltaTime;
+    if (EmotionToneDuration <= 0.0f) {
+      CurrentEmotionTone = EPatientEmotionTone::Neutral;
+    }
+  } else if (EmotionToneDuration < 0.0f) {
+    if (!bSpeaking) {
+      CurrentEmotionTone = EPatientEmotionTone::Neutral;
+    }
+  }
+
+  // Detecção automática do tom ao iniciar uma fala, caso não haja override ativo
+  if (bSpeaking && !bWasSpeaking && EmotionToneDuration <= 0.0f) {
+    if (Voice.IsValid()) {
+      const FName CurLineId = Voice->GetCurrentLine();
+      const FString CurLineText = Voice->GetLineText(CurLineId).ToString();
+      CurrentEmotionTone = DetectEmotionFromLine(CurLineId, CurLineText);
+      EmotionToneDuration = -1.0f; // permanece ativo enquanto a fala durar
+    }
+  }
+
+  // Modificadores anatômicos (FACS) guiados pelo tom emocional da fala
+  float EmotionSmile = 0.0f;
+  float EmotionBrowUp = 0.0f;
+  float EmotionBrowDown = 0.0f;
+  float EmotionBrowInnerUp = 0.0f;
+  float EmotionNoseWrinkle = 0.0f;
+  float EmotionChinRaise = 0.0f;
+  float EmotionSquint = 0.0f;
+  float TargetQuizzicalAsym = 0.0f;
+  float TargetHeadRoll = 0.0f;
+  float TargetHeadPitch = 0.0f;
+
+  switch (CurrentEmotionTone) {
+  case EPatientEmotionTone::Confused:
+    // TOM CONFUSO / INCERTEZA / ESTRANHAMENTO:
+    // Rosto enrugado na testa (BrowDown 0.52), dorso nasal enrugado (NoseWrinkle 0.45),
+    // sobrancelhas arqueadas inquisitivas (Quizzical Asym), queixo tenso de dúvida e leve head tilt
+    EmotionSmile = -0.30f;
+    EmotionBrowDown = 0.52f;
+    EmotionBrowInnerUp = 0.48f;
+    EmotionNoseWrinkle = 0.45f;
+    EmotionChinRaise = 0.42f;
+    EmotionSquint = 0.32f;
+    TargetQuizzicalAsym = 0.45f;
+    TargetHeadRoll = 2.8f;
+    TargetHeadPitch = 1.2f;
+    break;
+
+  case EPatientEmotionTone::Anxious:
+    // TOM ANSIOSO / APREENSIVO COM AGULHA:
+    EmotionBrowInnerUp = 0.55f;
+    EmotionBrowDown = 0.22f;
+    EmotionSmile = 0.08f;
+    EmotionSquint = 0.25f;
+    EmotionChinRaise = 0.20f;
+    TargetHeadPitch = -1.0f;
+    break;
+
+  case EPatientEmotionTone::Defensive:
+    // TOM ALERTA / DEFENSIVO ("Opa, calma aí!"):
+    EmotionSmile = -0.35f;
+    EmotionBrowUp = 0.45f;
+    EmotionBrowInnerUp = 0.45f;
+    EmotionNoseWrinkle = 0.35f;
+    EmotionChinRaise = 0.32f;
+    TargetHeadPitch = -2.2f;
+    break;
+
+  case EPatientEmotionTone::Relieved:
+    // TOM ALIVIADO / TRANQUILO / ACOLHEDOR:
+    EmotionSmile = 0.30f;
+    EmotionBrowDown = -0.30f;
+    EmotionBrowUp = 0.20f;
+    EmotionSquint = 0.15f;
+    break;
+
+  case EPatientEmotionTone::Neutral:
+  default:
+    break;
+  }
+
+  QuizzicalAsym = FMath::FInterpTo(QuizzicalAsym, TargetQuizzicalAsym, DeltaTime, 6.0f);
+  EmotionHeadRoll = FMath::FInterpTo(EmotionHeadRoll, TargetHeadRoll, DeltaTime, 5.0f);
+  EmotionHeadPitch = FMath::FInterpTo(EmotionHeadPitch, TargetHeadPitch, DeltaTime, 5.0f);
+
   // Tratamento de expressão forçada / clínica como baseline emocional (não congela a musculatura)
   float ForcedSmile = 0.0f;
   float ForcedBrowUp = 0.0f;
@@ -389,7 +542,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
       ForcedSmile);
   const float SpeechSmileMod = 0.12f * NormSpeech + 0.08f * SpeechPeak;
   float WantedSmile =
-      FMath::Clamp(BaseSmileCombined + SpeechActivity * SpeechSmileMod, 0.0f, 0.40f);
+      FMath::Clamp(BaseSmileCombined + EmotionSmile + SpeechActivity * SpeechSmileMod, 0.0f, 0.40f);
 
   // 2. SOBRANCELHAS ERGUIDAS (BrowUp):
   // - Prosódia conversacional viva nos picos silábicos e ênfase da fala (AU1 + AU2)
@@ -399,20 +552,21 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
                              (SpeechBrowRaise * 0.70f) * SpeechPeak +
                              0.10f * FMath::Sin(Now * 4.2f) * SpeechActivity;
   float WantedBrowUp =
-      FMath::Clamp(FMath::Max(TargetBaseBrowUp, SpeechBrowUp), 0.0f, 0.75f);
+      FMath::Clamp(FMath::Max(TargetBaseBrowUp, SpeechBrowUp + EmotionBrowUp), 0.0f, 0.75f);
 
-  // 3. PREOCUPAÇÃO / CONCENTRAÇÃO (BrowDown):
+  // 3. PREOCUPAÇÃO / CONCENTRAÇÃO / ENRUGAMENTO (BrowDown):
   // - Estado normal: leve concentração médica de fundo
+  // - Em tom confuso/incerteza: franzimento acentuado (BrowDown elevado)
   // - Ao sorrir ou falar com ênfase: o músculo corrugador relaxa organicamente
   const float TargetBaseBrowDown = FMath::Max(
-      BaseConcern + BreathMicroConcern + IdleConcernShift,
+      BaseConcern + BreathMicroConcern + IdleConcernShift + EmotionBrowDown,
       ForcedBrowDown);
-  const float SpeakingConcernRelief = 0.16f * SpeechPeak * (ForcedBrowDown < 0.2f ? 1.0f : 0.3f);
+  const float SpeakingConcernRelief = 0.16f * SpeechPeak * (TargetBaseBrowDown < 0.2f ? 1.0f : 0.3f);
   const float SmileConcernRelief = 0.28f * WantedSmile;
   float WantedBrowDown = FMath::Clamp(
       (TargetBaseBrowDown - SpeakingConcernRelief - SmileConcernRelief) *
           (1.0f - 0.35f * Greeting),
-      0.0f, 0.65f);
+      0.0f, 0.85f);
 
   Smile = FMath::FInterpTo(Smile, WantedSmile, DeltaTime, 5.0f);
   BrowUp = FMath::FInterpTo(BrowUp, WantedBrowUp, DeltaTime, 8.0f);
@@ -432,7 +586,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
   const float ConcernSquint = BrowDown * 0.22f;
 
   const float WantedSquint = FMath::Clamp(
-      BaseAttentiveSquint + SmileDuchenneSquint + SpeechSquint + ConcernSquint,
+      BaseAttentiveSquint + SmileDuchenneSquint + SpeechSquint + ConcernSquint + EmotionSquint,
       0.0f, 0.85f);
   Squint = FMath::FInterpTo(Squint, WantedSquint, DeltaTime, 6.0f);
 
@@ -454,7 +608,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
       0.22f * SpeechActivity + 0.28f * SpeechPeak + 0.08f * FMath::Sin(Now * 3.8f + 0.5f) * SpeechActivity;
   const float ClinicalBrowInnerUp = 0.85f * ForcedConcern + 0.45f * ForcedPain;
   const float WantedBrowInnerUp = FMath::Clamp(
-      FMath::Max(IdleBrowInnerUp, SpeechBrowInnerUp) + ClinicalBrowInnerUp,
+      FMath::Max(IdleBrowInnerUp, SpeechBrowInnerUp) + EmotionBrowInnerUp + ClinicalBrowInnerUp,
       0.0f, 0.85f);
 
   // 7. COMISSURA LABIAL / MOUTH FROWN (AU15 Depressor anguli oris):
@@ -472,13 +626,12 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
 
   // 8. ENRUGAMENTO NASAL / NOSE WRINKLE (AU9 Nasalis pars transversa &
   // Procerus):
-  // - Contração patognomônica de dor aguda (ex: punção venosa na coleta) e
-  // aversão
+  // - Contração de incerteza, dúvida, aversão ou dor
   const float ClinicalNoseWrinkle = 0.85f * ForcedPain;
   const float CorrugatorNoseSynergy =
-      (WantedBrowDown > 0.45f) ? (WantedBrowDown - 0.45f) * 0.35f : 0.0f;
+      (WantedBrowDown > 0.40f) ? (WantedBrowDown - 0.40f) * 0.40f : 0.0f;
   const float WantedNoseWrinkle =
-      FMath::Clamp(ClinicalNoseWrinkle + CorrugatorNoseSynergy, 0.0f, 0.90f);
+      FMath::Clamp(ClinicalNoseWrinkle + CorrugatorNoseSynergy + EmotionNoseWrinkle, 0.0f, 0.90f);
 
   // 9. ELEVAÇÃO DO QUEIXO / CHIN RAISE (AU17 Mentalis):
   // - Enrugamento do queixo e projeção do lábio inferior: dúvida, hesitação,
@@ -489,7 +642,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
       (ThoughtWave < -0.15f) ? (-ThoughtWave - 0.15f) * 0.25f : 0.0f;
   const float SpeechChinRaise = 0.16f * SpeechActivity + 0.12f * SpeechPeak;
   const float WantedChinRaise = FMath::Clamp(
-      ClinicalChinRaise + IdleThoughtChin + SpeechChinRaise, 0.0f, 0.80f);
+      ClinicalChinRaise + IdleThoughtChin + SpeechChinRaise + EmotionChinRaise, 0.0f, 0.80f);
 
   // 10. COMPRESSÃO DAS BOCHECHAS E ELEVAÇÃO MALAR (AU6 CheekRaiser + AU14 Buccinator):
   // - Tônus bucal ativo: sustentação do volume orofacial na fala, modíolo no
@@ -540,20 +693,26 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
        TEXT("cartilage_lod0_mesh__eye_blink_R")},
       EffectiveBlink);
 
+  const float OuterBrowL =
+      FMath::Clamp(BrowUp * 1.06f + QuizzicalAsym * 0.35f, 0.0f, 1.0f);
+  const float OuterBrowR =
+      FMath::Clamp(BrowUp * 0.94f - QuizzicalAsym * 0.15f, 0.0f, 1.0f);
   SetFaceValue(
       TargetFace,
-      {BrowUpMorph, TEXT("browRaiseOuterL"), TEXT("browRaiseOuterR"),
-       TEXT("brow_raiseOuter_left"), TEXT("brow_raiseOuter_right"),
-       TEXT("brow_raise_L"), TEXT("brow_raise_R"),
-       TEXT("head_wm1_browsRaiseOuter_L"), TEXT("head_wm1_browsRaiseOuter_R"),
-       TEXT("BrowOuterUpLeft"), TEXT("BrowOuterUpRight"),
-       TEXT("CTRL_expressions_browRaiseOuterL"),
-       TEXT("CTRL_expressions_browRaiseOuterR"),
-       TEXT("CTRL_L_brow_raiseOut_ty"), TEXT("CTRL_R_brow_raiseOut_ty"),
-       TEXT("CTRL_L_brow_raiseOut"), TEXT("CTRL_R_brow_raiseOut"),
-       TEXT("head_lod0_mesh__brow_raiseOuter_left"),
+      {BrowUpMorph, TEXT("browRaiseOuterL"), TEXT("brow_raiseOuter_left"),
+       TEXT("brow_raise_L"), TEXT("head_wm1_browsRaiseOuter_L"),
+       TEXT("BrowOuterUpLeft"), TEXT("CTRL_expressions_browRaiseOuterL"),
+       TEXT("CTRL_L_brow_raiseOut_ty"), TEXT("CTRL_L_brow_raiseOut"),
+       TEXT("head_lod0_mesh__brow_raiseOuter_left")},
+      OuterBrowL);
+  SetFaceValue(
+      TargetFace,
+      {BrowUpMorph, TEXT("browRaiseOuterR"), TEXT("brow_raiseOuter_right"),
+       TEXT("brow_raise_R"), TEXT("head_wm1_browsRaiseOuter_R"),
+       TEXT("BrowOuterUpRight"), TEXT("CTRL_expressions_browRaiseOuterR"),
+       TEXT("CTRL_R_brow_raiseOut_ty"), TEXT("CTRL_R_brow_raiseOut"),
        TEXT("head_lod0_mesh__brow_raiseOuter_right")},
-      BrowUp);
+      OuterBrowR);
 
   SetFaceValue(TargetFace,
                {BrowDownMorph, TEXT("browDownL"), TEXT("browDownR"),
@@ -597,17 +756,26 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
                 TEXT("head_lod0_mesh__eye_squintInner_R")},
                Squint);
 
+  const float InnerBrowL =
+      FMath::Clamp(BrowInnerUp * 1.05f + QuizzicalAsym * 0.15f, 0.0f, 1.0f);
+  const float InnerBrowR =
+      FMath::Clamp(BrowInnerUp * 0.95f - QuizzicalAsym * 0.10f, 0.0f, 1.0f);
   SetFaceValue(
       TargetFace,
-      {BrowInnerUpMorph, TEXT("browRaiseInL"), TEXT("browRaiseInR"),
-       TEXT("brow_raiseIn_L"), TEXT("brow_raiseIn_R"),
-       TEXT("head_wm1_browsRaiseInner_L"), TEXT("head_wm1_browsRaiseInner_R"),
-       TEXT("BrowInnerUp"), TEXT("CTRL_expressions_browRaiseInL"),
-       TEXT("CTRL_expressions_browRaiseInR"), TEXT("CTRL_L_brow_raiseIn_ty"),
-       TEXT("CTRL_R_brow_raiseIn_ty"), TEXT("CTRL_L_brow_raiseIn"),
-       TEXT("CTRL_R_brow_raiseIn"), TEXT("head_lod0_mesh__brow_raiseIn_L"),
-       TEXT("head_lod0_mesh__brow_raiseIn_R")},
-      BrowInnerUp);
+      {BrowInnerUpMorph, TEXT("browRaiseInL"), TEXT("brow_raiseIn_L"),
+       TEXT("head_wm1_browsRaiseInner_L"), TEXT("BrowInnerUp"),
+       TEXT("CTRL_expressions_browRaiseInL"), TEXT("CTRL_L_brow_raiseIn_ty"),
+       TEXT("CTRL_L_brow_raiseIn"), TEXT("head_lod0_mesh__brow_raiseIn_L"),
+       TEXT("head_lod0_mesh__BraiseIn_Bdown__browInnerRaise_L")},
+      InnerBrowL);
+  SetFaceValue(
+      TargetFace,
+      {BrowInnerUpMorph, TEXT("browRaiseInR"), TEXT("brow_raiseIn_R"),
+       TEXT("head_wm1_browsRaiseInner_R"), TEXT("BrowInnerUp"),
+       TEXT("CTRL_expressions_browRaiseInR"), TEXT("CTRL_R_brow_raiseIn_ty"),
+       TEXT("CTRL_R_brow_raiseIn"), TEXT("head_lod0_mesh__brow_raiseIn_R"),
+       TEXT("head_lod0_mesh__BraiseIn_Bdown__browInnerRaise_R")},
+      InnerBrowR);
 
   SetFaceValue(TargetFace,
                {MouthFrownMorph, TEXT("mouthCornerDepressL"),
@@ -795,6 +963,9 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
     Inst->NoseWrinkle = NoseWrinkle;
     Inst->ChinRaise = ChinRaise;
     Inst->Speech = Speech;
+    Inst->QuizzicalAsym = QuizzicalAsym;
+    Inst->EmotionHeadRoll = EmotionHeadRoll;
+    Inst->EmotionHeadPitch = EmotionHeadPitch;
   };
   ApplyFaceCurves(AnimInstance.Get());
   ApplyFaceCurves(FaceAnimInstance.Get());
