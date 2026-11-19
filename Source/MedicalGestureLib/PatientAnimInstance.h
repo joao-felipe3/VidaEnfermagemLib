@@ -65,6 +65,9 @@ private:
 	float CheekRaise = 0.0f;
 	float NoseWrinkle = 0.0f;
 	float ChinRaise = 0.0f;
+	float EyeWide = 0.0f;
+	bool bCognitiveGlance = false;
+	bool bWasInCognitiveGlance = false;
 	bool bIsFaceInstance = false;
 
 	// Cópia de pose de ossos do corpo quando executando na malha Face
@@ -192,6 +195,12 @@ public:
 
 	UPROPERTY(Transient)
 	float ChinRaise = 0.0f;
+
+	UPROPERTY(Transient)
+	float EyeWide = 0.0f;
+
+	UPROPERTY(Transient)
+	bool bCognitiveGlance = false;
 
 	UPROPERTY(Transient)
 	float QuizzicalAsym = 0.0f;

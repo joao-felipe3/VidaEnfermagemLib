@@ -187,6 +187,9 @@ public:
   FName GetCurrentLine() const { return CurrentLine; }
 
   UFUNCTION(BlueprintPure, Category = "Voice")
+  float GetSpeechTime() const { return SpeechTime; }
+
+  UFUNCTION(BlueprintPure, Category = "Voice")
   FText GetLineText(FName LineId) const;
 
   // Fala a linha cuja coluna Disparo é igual ao texto; se o paciente já estiver

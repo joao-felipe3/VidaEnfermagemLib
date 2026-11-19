@@ -25,7 +25,8 @@ enum class EPatientEmotionTone : uint8
 	Confused UMETA(DisplayName = "Confuso / Incerteza / Estranhamento"),
 	Anxious UMETA(DisplayName = "Ansioso / Apreensivo com Agulha"),
 	Defensive UMETA(DisplayName = "Alerta / Defensivo / Sobressalto"),
-	Relieved UMETA(DisplayName = "Aliviado / Tranquilo / Acolhedor")
+	Relieved UMETA(DisplayName = "Aliviado / Tranquilo / Acolhedor"),
+	Thinking UMETA(DisplayName = "Pensativo / Reflexivo / Hesitante")
 };
 
 UCLASS(ClassGroup = (Animation), meta = (BlueprintSpawnableComponent))
@@ -185,6 +186,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Face|Emotion")
 	static EPatientEmotionTone DetectEmotionFromLine(FName LineId, const FString& LineText);
 
+	// Avalia o tom emocional e desvio de olhar cognitivo no timestamp atual da fala (multi-fase / variação no meio da resposta)
+	UFUNCTION(BlueprintPure, Category = "Face|Emotion")
+	static EPatientEmotionTone GetEmotionToneForLineAtTime(FName LineId, const FString& LineText, float SpeechTime, bool& bOutCognitiveGlance);
+
 	// Força uma expressão por alguns segundos (ex.: BrowDown 0.8 ao ver a agulha). 0..1 cada
 	UFUNCTION(BlueprintCallable, Category = "Face")
 	void SetExpression(float Smile, float BrowUp, float BrowDown, float Duration = 2.0f);
@@ -254,4 +259,6 @@ private:
 	float QuizzicalAsym = 0.0f;
 	float EmotionHeadRoll = 0.0f;
 	float EmotionHeadPitch = 0.0f;
+	float EyeWide = 0.0f;
+	bool bCognitiveGlance = false;
 };
