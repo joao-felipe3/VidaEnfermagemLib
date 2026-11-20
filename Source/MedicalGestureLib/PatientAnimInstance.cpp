@@ -78,6 +78,7 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	QuizzicalAsym = Instance->QuizzicalAsym;
 	EmotionHeadRoll = Instance->EmotionHeadRoll;
 	EmotionHeadPitch = Instance->EmotionHeadPitch;
+	Speech = Instance->Speech;
 	bIsFaceInstance = Instance->bIsFaceInstance;
 
 	// Quando executando na malha Face (MetaHuman), copia a pose e mapa de ossos da malha do corpo (Body)
@@ -163,32 +164,32 @@ void FPatientAnimInstanceProxy::Update(float DeltaSeconds)
 			Saccade = FVector2D(GlanceYaw, GlancePitch);
 			NextSaccade = LifeTime + Random.FRandRange(0.55f, 0.90f);
 		}
-		else if (Speech > 0.02f)
+		else if (Speech > 0.015f || JawOpen > 0.015f)
 		{
-			// Fala conversacional ativa: escaneamento dinâmico entre os olhos e a boca do enfermeiro
+			// Fala conversacional ativa: escaneamento dinâmico e vivo (triângulo social: olho esquerdo, olho direito, boca)
 			static int32 SpeechSaccadeIdx = 0;
 			SpeechSaccadeIdx = (SpeechSaccadeIdx + 1) % 4;
 			switch (SpeechSaccadeIdx)
 			{
 			case 0:
 				// Olho esquerdo do enfermeiro (focalização nítida)
-				Saccade = FVector2D(-2.2f + Random.FRandRange(-0.35f, 0.35f), 0.5f + Random.FRandRange(-0.25f, 0.25f));
+				Saccade = FVector2D(-3.2f + Random.FRandRange(-0.45f, 0.45f), 0.8f + Random.FRandRange(-0.30f, 0.30f));
 				break;
 			case 1:
 				// Olho direito do enfermeiro (focalização nítida)
-				Saccade = FVector2D(2.2f + Random.FRandRange(-0.35f, 0.35f), 0.5f + Random.FRandRange(-0.25f, 0.25f));
+				Saccade = FVector2D(3.2f + Random.FRandRange(-0.45f, 0.45f), 0.8f + Random.FRandRange(-0.30f, 0.30f));
 				break;
 			case 2:
 				// Boca do enfermeiro (atenção social à fala / leitura labial)
-				Saccade = FVector2D(Random.FRandRange(-0.45f, 0.45f), -2.6f + Random.FRandRange(-0.35f, 0.35f));
+				Saccade = FVector2D(Random.FRandRange(-0.60f, 0.60f), -3.2f + Random.FRandRange(-0.45f, 0.45f));
 				break;
 			case 3:
 			default:
 				// Contato visual direto central (ponte do nariz)
-				Saccade = FVector2D(Random.FRandRange(-0.40f, 0.40f), Random.FRandRange(-0.25f, 0.25f));
+				Saccade = FVector2D(Random.FRandRange(-0.55f, 0.55f), Random.FRandRange(-0.35f, 0.35f));
 				break;
 			}
-			NextSaccade = LifeTime + Random.FRandRange(0.45f, 0.90f);
+			NextSaccade = LifeTime + Random.FRandRange(0.35f, 0.75f);
 		}
 		else
 		{
@@ -309,12 +310,15 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 1. Piscada (Blinking)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.eyeBlinkL")), FName(TEXT("CTRL_expressions.eyeBlinkR")),
 		FName(TEXT("CTRL_expressions_eyeBlinkL")), FName(TEXT("CTRL_expressions_eyeBlinkR")),
+		FName(TEXT("CTRL_L_eye_blink.ty")), FName(TEXT("CTRL_R_eye_blink.ty")),
 		FName(TEXT("CTRL_L_eye_blink_ty")), FName(TEXT("CTRL_R_eye_blink_ty")),
 		FName(TEXT("CTRL_L_eye_blink")), FName(TEXT("CTRL_R_eye_blink")),
 		FName(TEXT("eyeBlinkLeft")), FName(TEXT("eyeBlinkRight")),
 		FName(TEXT("eyeBlinkL")), FName(TEXT("eyeBlinkR")),
-		FName(TEXT("EyeBlinkLeft")), FName(TEXT("EyeBlinkRight"))
+		FName(TEXT("EyeBlinkLeft")), FName(TEXT("EyeBlinkRight")),
+		FName(TEXT("Blink"))
 	})
 	{
 		SetFaceCurve(Name, BlinkWeight, false);
@@ -330,7 +334,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 2. Mandíbula / Fala (Jaw Open - fala natural sem distorção extrema)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.jawOpen")),
 		FName(TEXT("CTRL_expressions_jawOpen")),
+		FName(TEXT("CTRL_C_jaw.ty")),
 		FName(TEXT("CTRL_C_jaw_ty")),
 		FName(TEXT("CTRL_C_jaw")),
 		FName(TEXT("jawOpen")),
@@ -348,14 +354,18 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 3. Sorriso (Smile / Mouth Corner Pull)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.mouthCornerPullL")), FName(TEXT("CTRL_expressions.mouthCornerPullR")),
+		FName(TEXT("CTRL_expressions.mouthSmileL")), FName(TEXT("CTRL_expressions.mouthSmileR")),
 		FName(TEXT("CTRL_expressions_mouthCornerPullL")), FName(TEXT("CTRL_expressions_mouthCornerPullR")),
 		FName(TEXT("CTRL_expressions_mouthSmileL")), FName(TEXT("CTRL_expressions_mouthSmileR")),
+		FName(TEXT("CTRL_L_mouth_cornerPull.ty")), FName(TEXT("CTRL_R_mouth_cornerPull.ty")),
 		FName(TEXT("CTRL_L_mouth_cornerPull_ty")), FName(TEXT("CTRL_R_mouth_cornerPull_ty")),
 		FName(TEXT("CTRL_L_mouth_cornerPull")), FName(TEXT("CTRL_R_mouth_cornerPull")),
 		FName(TEXT("mouthSmileLeft")), FName(TEXT("mouthSmileRight")),
 		FName(TEXT("mouthSmileL")), FName(TEXT("mouthSmileR")),
 		FName(TEXT("mouthCornerPullL")), FName(TEXT("mouthCornerPullR")),
-		FName(TEXT("MouthSmileLeft")), FName(TEXT("MouthSmileRight"))
+		FName(TEXT("MouthSmileLeft")), FName(TEXT("MouthSmileRight")),
+		FName(TEXT("Smile"))
 	})
 	{
 		SetFaceCurve(Name, Smile, false);
@@ -370,13 +380,17 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 4. Tristeza / Comissura Labial (Frown / Mouth Corner Depress)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.mouthCornerDepressL")), FName(TEXT("CTRL_expressions.mouthCornerDepressR")),
+		FName(TEXT("CTRL_expressions.mouthCornerDownL")), FName(TEXT("CTRL_expressions.mouthCornerDownR")),
 		FName(TEXT("CTRL_expressions_mouthCornerDepressL")), FName(TEXT("CTRL_expressions_mouthCornerDepressR")),
 		FName(TEXT("CTRL_expressions_mouthFrownL")), FName(TEXT("CTRL_expressions_mouthFrownR")),
+		FName(TEXT("CTRL_L_mouth_cornerDepress.ty")), FName(TEXT("CTRL_R_mouth_cornerDepress.ty")),
 		FName(TEXT("CTRL_L_mouth_cornerDepress_ty")), FName(TEXT("CTRL_R_mouth_cornerDepress_ty")),
 		FName(TEXT("CTRL_L_mouth_cornerDepress")), FName(TEXT("CTRL_R_mouth_cornerDepress")),
 		FName(TEXT("mouthFrownLeft")), FName(TEXT("mouthFrownRight")),
 		FName(TEXT("mouthCornerDepressL")), FName(TEXT("mouthCornerDepressR")),
-		FName(TEXT("MouthFrownLeft")), FName(TEXT("MouthFrownRight"))
+		FName(TEXT("MouthFrownLeft")), FName(TEXT("MouthFrownRight")),
+		FName(TEXT("Frown"))
 	})
 	{
 		SetFaceCurve(Name, Frown, false);
@@ -392,15 +406,19 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	const float BrowInL = FMath::Clamp(BrowInnerUp * 1.10f + QuizzicalAsym * 0.35f, 0.0f, 1.0f);
 	const float BrowInR = FMath::Clamp(BrowInnerUp * 0.90f - QuizzicalAsym * 0.20f, 0.0f, 1.0f);
 	for (FName Name : {
-		FName(TEXT("CTRL_expressions_browRaiseInL")), FName(TEXT("CTRL_L_brow_raiseIn_ty")),
-		FName(TEXT("CTRL_L_brow_raiseIn")), FName(TEXT("browRaiseInL"))
+		FName(TEXT("CTRL_expressions.browRaiseInL")), FName(TEXT("CTRL_expressions_browRaiseInL")),
+		FName(TEXT("CTRL_L_brow_raiseIn.ty")), FName(TEXT("CTRL_L_brow_raiseIn_ty")),
+		FName(TEXT("CTRL_L_brow_raiseIn")), FName(TEXT("browRaiseInL")),
+		FName(TEXT("browInnerUpLeft")), FName(TEXT("BrowInnerUpLeft"))
 	})
 	{
 		SetFaceCurve(Name, BrowInL, false);
 	}
 	for (FName Name : {
-		FName(TEXT("CTRL_expressions_browRaiseInR")), FName(TEXT("CTRL_R_brow_raiseIn_ty")),
-		FName(TEXT("CTRL_R_brow_raiseIn")), FName(TEXT("browRaiseInR"))
+		FName(TEXT("CTRL_expressions.browRaiseInR")), FName(TEXT("CTRL_expressions_browRaiseInR")),
+		FName(TEXT("CTRL_R_brow_raiseIn.ty")), FName(TEXT("CTRL_R_brow_raiseIn_ty")),
+		FName(TEXT("CTRL_R_brow_raiseIn")), FName(TEXT("browRaiseInR")),
+		FName(TEXT("browInnerUpRight")), FName(TEXT("BrowInnerUpRight"))
 	})
 	{
 		SetFaceCurve(Name, BrowInR, false);
@@ -418,7 +436,8 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	const float BrowOutL = FMath::Clamp(BrowOuterUp * 1.10f + QuizzicalAsym * 0.65f, 0.0f, 1.0f);
 	const float BrowOutR = FMath::Clamp(BrowOuterUp * 0.90f - QuizzicalAsym * 0.45f, 0.0f, 1.0f);
 	for (FName Name : {
-		FName(TEXT("CTRL_expressions_browRaiseOuterL")), FName(TEXT("CTRL_L_brow_raiseOut_ty")),
+		FName(TEXT("CTRL_expressions.browRaiseOuterL")), FName(TEXT("CTRL_expressions_browRaiseOuterL")),
+		FName(TEXT("CTRL_L_brow_raiseOut.ty")), FName(TEXT("CTRL_L_brow_raiseOut_ty")),
 		FName(TEXT("CTRL_L_brow_raiseOut")), FName(TEXT("browRaiseOuterL")),
 		FName(TEXT("browOuterUpLeft")), FName(TEXT("BrowOuterUpLeft"))
 	})
@@ -426,7 +445,8 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, BrowOutL, false);
 	}
 	for (FName Name : {
-		FName(TEXT("CTRL_expressions_browRaiseOuterR")), FName(TEXT("CTRL_R_brow_raiseOut_ty")),
+		FName(TEXT("CTRL_expressions.browRaiseOuterR")), FName(TEXT("CTRL_expressions_browRaiseOuterR")),
+		FName(TEXT("CTRL_R_brow_raiseOut.ty")), FName(TEXT("CTRL_R_brow_raiseOut_ty")),
 		FName(TEXT("CTRL_R_brow_raiseOut")), FName(TEXT("browRaiseOuterR")),
 		FName(TEXT("browOuterUpRight")), FName(TEXT("BrowOuterUpRight"))
 	})
@@ -442,9 +462,10 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	const float BrowDownL = FMath::Clamp(BrowDown - QuizzicalAsym * 0.30f, 0.0f, 1.0f);
 	const float BrowDownR = FMath::Clamp(BrowDown + QuizzicalAsym * 0.30f, 0.0f, 1.0f);
 	for (FName Name : {
-		FName(TEXT("CTRL_expressions_browDownL")), FName(TEXT("CTRL_expressions_BrowDownL")),
-		FName(TEXT("CTRL_expressions_browLateralL")), FName(TEXT("CTRL_expressions_BrowLateralL")),
-		FName(TEXT("CTRL_L_brow_down_ty")), FName(TEXT("CTRL_L_brow_down")),
+		FName(TEXT("CTRL_expressions.browDownL")), FName(TEXT("CTRL_expressions_browDownL")),
+		FName(TEXT("CTRL_expressions.browLateralL")), FName(TEXT("CTRL_expressions_browLateralL")),
+		FName(TEXT("CTRL_L_brow_down.ty")), FName(TEXT("CTRL_L_brow_down_ty")),
+		FName(TEXT("CTRL_L_brow_down")), FName(TEXT("CTRL_L_brow_lateral.ty")),
 		FName(TEXT("CTRL_L_brow_lateral_tx")),
 		FName(TEXT("browDownLeft")), FName(TEXT("browDownL")), FName(TEXT("BrowDownLeft"))
 	})
@@ -452,9 +473,10 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, BrowDownL, false);
 	}
 	for (FName Name : {
-		FName(TEXT("CTRL_expressions_browDownR")), FName(TEXT("CTRL_expressions_BrowDownR")),
-		FName(TEXT("CTRL_expressions_browLateralR")), FName(TEXT("CTRL_expressions_BrowLateralR")),
-		FName(TEXT("CTRL_R_brow_down_ty")), FName(TEXT("CTRL_R_brow_down")),
+		FName(TEXT("CTRL_expressions.browDownR")), FName(TEXT("CTRL_expressions_browDownR")),
+		FName(TEXT("CTRL_expressions.browLateralR")), FName(TEXT("CTRL_expressions_browLateralR")),
+		FName(TEXT("CTRL_R_brow_down.ty")), FName(TEXT("CTRL_R_brow_down_ty")),
+		FName(TEXT("CTRL_R_brow_down")), FName(TEXT("CTRL_R_brow_lateral.ty")),
 		FName(TEXT("CTRL_R_brow_lateral_tx")),
 		FName(TEXT("browDownRight")), FName(TEXT("browDownR")), FName(TEXT("BrowDownRight"))
 	})
@@ -463,6 +485,8 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	}
 	SetFaceCurve(FName(TEXT("head_lod0_mesh__brow_down_L")), BrowDownL, true);
 	SetFaceCurve(FName(TEXT("head_lod0_mesh__brow_down_R")), BrowDownR, true);
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__brow_lateral_L")), BrowDownL, true);
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__brow_lateral_R")), BrowDownR, true);
 	SetFaceCurve(FName(TEXT("head_lod0_mesh__Bdown_Blateral__browLower_L")), BrowDownL, true);
 	SetFaceCurve(FName(TEXT("head_lod0_mesh__Bdown_Blateral__browLower_R")), BrowDownR, true);
 	SetFaceCurve(FName(TEXT("head_wm2_browsDown_L")), BrowDownL, true);
@@ -470,7 +494,10 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 7b. Olhos Arregalados / Alerta (Eye Wide - AU5)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.eyeUpperLidUpL")), FName(TEXT("CTRL_expressions.eyeUpperLidUpR")),
+		FName(TEXT("CTRL_expressions.eyeWidenL")), FName(TEXT("CTRL_expressions.eyeWidenR")),
 		FName(TEXT("CTRL_expressions_eyeUpperLidUpL")), FName(TEXT("CTRL_expressions_eyeUpperLidUpR")),
+		FName(TEXT("CTRL_L_eye_eyelidU.ty")), FName(TEXT("CTRL_R_eye_eyelidU.ty")),
 		FName(TEXT("CTRL_L_eye_faceUpperLidUp_ty")), FName(TEXT("CTRL_R_eye_faceUpperLidUp_ty")),
 		FName(TEXT("eyeUpperLidUpL")), FName(TEXT("eyeUpperLidUpR")),
 		FName(TEXT("EyeWideLeft")), FName(TEXT("EyeWideRight"))
@@ -483,12 +510,15 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 8. Aperto dos Olhos (Squint)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.eyeSquintInnerL")), FName(TEXT("CTRL_expressions.eyeSquintInnerR")),
 		FName(TEXT("CTRL_expressions_eyeSquintInnerL")), FName(TEXT("CTRL_expressions_eyeSquintInnerR")),
+		FName(TEXT("CTRL_L_eye_squintInner.ty")), FName(TEXT("CTRL_R_eye_squintInner.ty")),
 		FName(TEXT("CTRL_L_eye_squintInner_ty")), FName(TEXT("CTRL_R_eye_squintInner_ty")),
 		FName(TEXT("CTRL_L_eye_squintInner")), FName(TEXT("CTRL_R_eye_squintInner")),
 		FName(TEXT("eyeSquintLeft")), FName(TEXT("eyeSquintRight")),
 		FName(TEXT("eyeSquintInnerL")), FName(TEXT("eyeSquintInnerR")),
-		FName(TEXT("EyeSquintLeft")), FName(TEXT("EyeSquintRight"))
+		FName(TEXT("EyeSquintLeft")), FName(TEXT("EyeSquintRight")),
+		FName(TEXT("Squint"))
 	})
 	{
 		SetFaceCurve(Name, Squint, false);
@@ -504,7 +534,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 9. Bochechas (Cheek Raise)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.eyeCheekRaiseL")), FName(TEXT("CTRL_expressions.eyeCheekRaiseR")),
 		FName(TEXT("CTRL_expressions_eyeCheekRaiseL")), FName(TEXT("CTRL_expressions_eyeCheekRaiseR")),
+		FName(TEXT("CTRL_L_eye_cheekRaise.ty")), FName(TEXT("CTRL_R_eye_cheekRaise.ty")),
 		FName(TEXT("CTRL_L_eye_cheekRaise_ty")), FName(TEXT("CTRL_R_eye_cheekRaise_ty")),
 		FName(TEXT("CTRL_L_eye_cheekRaise")), FName(TEXT("CTRL_R_eye_cheekRaise")),
 		FName(TEXT("cheekSquintLeft")), FName(TEXT("cheekSquintRight")),
@@ -525,7 +557,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	// 9b. Sulco Nasolabial e Modíolo / Dimple (volume orofacial vivo na fala e no sorriso)
 	const float NasolabialVal = FMath::Clamp(0.50f * CheekRaise + 0.35f * Smile + 0.30f * Speech, 0.0f, 0.85f);
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.noseNasolabialDeepenL")), FName(TEXT("CTRL_expressions.noseNasolabialDeepenR")),
 		FName(TEXT("CTRL_expressions_noseNasolabialDeepenL")), FName(TEXT("CTRL_expressions_noseNasolabialDeepenR")),
+		FName(TEXT("CTRL_L_nose_nasolabialDeepen.ty")), FName(TEXT("CTRL_R_nose_nasolabialDeepen.ty")),
 		FName(TEXT("CTRL_L_nose_nasolabialDeepen_ty")), FName(TEXT("CTRL_R_nose_nasolabialDeepen_ty")),
 		FName(TEXT("CTRL_L_nose_nasolabialDeepen")), FName(TEXT("CTRL_R_nose_nasolabialDeepen"))
 	})
@@ -534,10 +568,14 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	}
 	SetFaceCurve(FName(TEXT("head_lod0_mesh__nose_nasolabialDeepen_left")), NasolabialVal, true);
 	SetFaceCurve(FName(TEXT("head_lod0_mesh__nose_nasolabialDeepen_right")), NasolabialVal, true);
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__nose_nasolabialDeepener_L")), NasolabialVal, true);
+	SetFaceCurve(FName(TEXT("head_lod0_mesh__nose_nasolabialDeepener_R")), NasolabialVal, true);
 
 	const float DimpleVal = FMath::Clamp(0.30f * Smile + 0.20f * Speech, 0.0f, 0.65f);
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.mouthDimpleL")), FName(TEXT("CTRL_expressions.mouthDimpleR")),
 		FName(TEXT("CTRL_expressions_mouthDimpleL")), FName(TEXT("CTRL_expressions_mouthDimpleR")),
+		FName(TEXT("CTRL_L_mouth_dimple.ty")), FName(TEXT("CTRL_R_mouth_dimple.ty")),
 		FName(TEXT("CTRL_L_mouth_dimple_ty")), FName(TEXT("CTRL_R_mouth_dimple_ty")),
 		FName(TEXT("CTRL_L_mouth_dimple")), FName(TEXT("CTRL_R_mouth_dimple"))
 	})
@@ -547,8 +585,11 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 10. Enrugamento Nasal (Nose Wrinkle)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.noseWrinkleL")), FName(TEXT("CTRL_expressions.noseWrinkleR")),
+		FName(TEXT("CTRL_expressions.noseWrinkleUpperL")), FName(TEXT("CTRL_expressions.noseWrinkleUpperR")),
 		FName(TEXT("CTRL_expressions_noseWrinkleL")), FName(TEXT("CTRL_expressions_noseWrinkleR")),
 		FName(TEXT("CTRL_expressions_noseWrinkleUpperL")), FName(TEXT("CTRL_expressions_noseWrinkleUpperR")),
+		FName(TEXT("CTRL_L_nose_wrinkleUpper.ty")), FName(TEXT("CTRL_R_nose_wrinkleUpper.ty")),
 		FName(TEXT("CTRL_L_nose_wrinkleUpper_ty")), FName(TEXT("CTRL_R_nose_wrinkleUpper_ty")),
 		FName(TEXT("CTRL_L_nose_wrinkleUpper")), FName(TEXT("CTRL_R_nose_wrinkleUpper")),
 		FName(TEXT("noseSneerLeft")), FName(TEXT("noseSneerRight")),
@@ -567,8 +608,13 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 11. Queixo (Chin Raise)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.jawChinRaiseUL")), FName(TEXT("CTRL_expressions.jawChinRaiseUR")),
+		FName(TEXT("CTRL_expressions.jawChinRaiseDL")), FName(TEXT("CTRL_expressions.jawChinRaiseDR")),
 		FName(TEXT("CTRL_expressions_jawChinRaiseUL")), FName(TEXT("CTRL_expressions_jawChinRaiseUR")),
 		FName(TEXT("CTRL_expressions_jawChinRaiseDL")), FName(TEXT("CTRL_expressions_jawChinRaiseDR")),
+		FName(TEXT("CTRL_L_jaw_ChinRaiseU.ty")), FName(TEXT("CTRL_R_jaw_ChinRaiseU.ty")),
+		FName(TEXT("CTRL_L_jaw_ChinRaiseD.ty")), FName(TEXT("CTRL_R_jaw_ChinRaiseD.ty")),
+		FName(TEXT("CTRL_L_jaw_chinCompress.ty")), FName(TEXT("CTRL_R_jaw_chinCompress.ty")),
 		FName(TEXT("CTRL_L_jaw_ChinRaiseU_ty")), FName(TEXT("CTRL_R_jaw_ChinRaiseU_ty")),
 		FName(TEXT("CTRL_L_jaw_ChinRaiseU")), FName(TEXT("CTRL_R_jaw_ChinRaiseU")),
 		FName(TEXT("mouthShrugLower")), FName(TEXT("mouthShrugUpper")),
@@ -579,7 +625,8 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, ChinRaise, false);
 	}
 	for (FName Name : {
-		FName(TEXT("head_lod0_mesh__jaw_lowerChinRaise_L")), FName(TEXT("head_lod0_mesh__jaw_lowerChinRaise_R"))
+		FName(TEXT("head_lod0_mesh__jaw_lowerChinRaise_L")), FName(TEXT("head_lod0_mesh__jaw_lowerChinRaise_R")),
+		FName(TEXT("head_lod0_mesh__jaw_chinCompress_L")), FName(TEXT("head_lod0_mesh__jaw_chinCompress_R"))
 	})
 	{
 		SetFaceCurve(Name, ChinRaise, true);
@@ -587,11 +634,17 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 12. Bico / Funil (Mouth Pucker / Funnel)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.mouthFunnelUL")), FName(TEXT("CTRL_expressions.mouthFunnelUR")),
+		FName(TEXT("CTRL_expressions.mouthFunnelDL")), FName(TEXT("CTRL_expressions.mouthFunnelDR")),
+		FName(TEXT("CTRL_expressions.mouthLipsPurseUL")), FName(TEXT("CTRL_expressions.mouthLipsPurseUR")),
+		FName(TEXT("CTRL_expressions.mouthLipsPurseDL")), FName(TEXT("CTRL_expressions.mouthLipsPurseDR")),
 		FName(TEXT("CTRL_expressions_mouthFunnelUL")), FName(TEXT("CTRL_expressions_mouthFunnelUR")),
 		FName(TEXT("CTRL_expressions_mouthFunnelDL")), FName(TEXT("CTRL_expressions_mouthFunnelDR")),
 		FName(TEXT("CTRL_expressions_mouthLipsPurseUL")), FName(TEXT("CTRL_expressions_mouthLipsPurseUR")),
 		FName(TEXT("CTRL_expressions_mouthLipsPurseDL")), FName(TEXT("CTRL_expressions_mouthLipsPurseDR")),
 		FName(TEXT("CTRL_expressions_mouthFunnel")),
+		FName(TEXT("CTRL_L_mouth_funnelU.ty")), FName(TEXT("CTRL_R_mouth_funnelU.ty")),
+		FName(TEXT("CTRL_L_mouth_funnelD.ty")), FName(TEXT("CTRL_R_mouth_funnelD.ty")),
 		FName(TEXT("CTRL_L_mouth_funnelU_ty")), FName(TEXT("CTRL_R_mouth_funnelU_ty")),
 		FName(TEXT("CTRL_L_mouth_funnelD_ty")), FName(TEXT("CTRL_R_mouth_funnelD_ty")),
 		FName(TEXT("CTRL_L_mouth_funnelU")), FName(TEXT("CTRL_R_mouth_funnelU")),
@@ -612,8 +665,11 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 13. Alargamento / Estiramento (Mouth Wide / Stretch fonético - sem sorriso emocional)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.mouthStretchL")), FName(TEXT("CTRL_expressions.mouthStretchR")),
+		FName(TEXT("CTRL_expressions.mouthCornerWideL")), FName(TEXT("CTRL_expressions.mouthCornerWideR")),
 		FName(TEXT("CTRL_expressions_mouthStretchL")), FName(TEXT("CTRL_expressions_mouthStretchR")),
 		FName(TEXT("CTRL_expressions_mouthCornerWideL")), FName(TEXT("CTRL_expressions_mouthCornerWideR")),
+		FName(TEXT("CTRL_L_mouth_stretch.ty")), FName(TEXT("CTRL_R_mouth_stretch.ty")),
 		FName(TEXT("CTRL_L_mouth_stretch_ty")), FName(TEXT("CTRL_R_mouth_stretch_ty")),
 		FName(TEXT("CTRL_L_mouth_stretch")), FName(TEXT("CTRL_R_mouth_stretch")),
 		FName(TEXT("mouthStretchLeft")), FName(TEXT("mouthStretchRight")),
@@ -626,7 +682,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 14. Lábio Inferior / Mordida Labial (LowerLipIn / Bite - fonemas F, V)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.mouthLowerLipBiteL")), FName(TEXT("CTRL_expressions.mouthLowerLipBiteR")),
 		FName(TEXT("CTRL_expressions_mouthLowerLipBiteL")), FName(TEXT("CTRL_expressions_mouthLowerLipBiteR")),
+		FName(TEXT("CTRL_L_mouth_lipBiteD.ty")), FName(TEXT("CTRL_R_mouth_lipBiteD.ty")),
 		FName(TEXT("CTRL_L_mouth_lipBiteD_ty")), FName(TEXT("CTRL_R_mouth_lipBiteD_ty")),
 		FName(TEXT("CTRL_L_mouth_lipBiteD")), FName(TEXT("CTRL_R_mouth_lipBiteD")),
 		FName(TEXT("mouthLowerLipBiteL")), FName(TEXT("mouthLowerLipBiteR")),
@@ -644,10 +702,15 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 15. Compressão Labial (LipsPress - fonemas B, M, P)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.mouthPressUL")), FName(TEXT("CTRL_expressions.mouthPressUR")),
+		FName(TEXT("CTRL_expressions.mouthPressDL")), FName(TEXT("CTRL_expressions.mouthPressDR")),
+		FName(TEXT("CTRL_expressions.mouthLipsTogetherUL")), FName(TEXT("CTRL_expressions.mouthLipsTogetherUR")),
+		FName(TEXT("CTRL_expressions.mouthLipsTogetherDL")), FName(TEXT("CTRL_expressions.mouthLipsTogetherDR")),
 		FName(TEXT("CTRL_expressions_mouthPressUL")), FName(TEXT("CTRL_expressions_mouthPressUR")),
 		FName(TEXT("CTRL_expressions_mouthPressDL")), FName(TEXT("CTRL_expressions_mouthPressDR")),
 		FName(TEXT("CTRL_expressions_mouthLipsTogetherUL")), FName(TEXT("CTRL_expressions_mouthLipsTogetherUR")),
 		FName(TEXT("CTRL_expressions_mouthLipsTogetherDL")), FName(TEXT("CTRL_expressions_mouthLipsTogetherDR")),
+		FName(TEXT("CTRL_L_mouth_lipsPressU.ty")), FName(TEXT("CTRL_R_mouth_lipsPressU.ty")),
 		FName(TEXT("CTRL_L_mouth_lipsPressU_ty")), FName(TEXT("CTRL_R_mouth_lipsPressU_ty")),
 		FName(TEXT("CTRL_L_mouth_lipsPressU")), FName(TEXT("CTRL_R_mouth_lipsPressU")),
 		FName(TEXT("mouthPressLeft")), FName(TEXT("mouthPressRight")),
@@ -666,7 +729,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 16. Elevação do Lábio Superior (UpperLipUp)
 	for (FName Name : {
+		FName(TEXT("CTRL_expressions.mouthUpperLipRaiseL")), FName(TEXT("CTRL_expressions.mouthUpperLipRaiseR")),
 		FName(TEXT("CTRL_expressions_mouthUpperLipRaiseL")), FName(TEXT("CTRL_expressions_mouthUpperLipRaiseR")),
+		FName(TEXT("CTRL_L_mouth_upperLipRaise.ty")), FName(TEXT("CTRL_R_mouth_upperLipRaise.ty")),
 		FName(TEXT("CTRL_L_mouth_upperLipRaise_ty")), FName(TEXT("CTRL_R_mouth_upperLipRaise_ty")),
 		FName(TEXT("CTRL_L_mouth_upperLipRaise")), FName(TEXT("CTRL_R_mouth_upperLipRaise")),
 		FName(TEXT("mouthUpperLipRaiseL")), FName(TEXT("mouthUpperLipRaiseR")),

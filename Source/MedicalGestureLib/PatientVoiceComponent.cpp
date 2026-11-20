@@ -242,9 +242,12 @@ bool UPatientVoiceComponent::SpeakLine(FName LineId) {
   const FPatientVoiceLine *Line = VoiceLines->FindRow<FPatientVoiceLine>(
       LineId, TEXT("PatientVoice SpeakLine"));
   if (!Line) {
+    UE_LOG(LogTemp, Warning, TEXT("[PatientVoice] Linha '%s' não encontrada"), *LineId.ToString());
     return false;
   }
 
+  UE_LOG(LogTemp, Warning, TEXT("[PatientVoice] Iniciando fala '%s' (Texto: \"%s\")"),
+         *LineId.ToString(), *Line->Texto.ToString());
   return PlayVoice(Line->Som.LoadSynchronous(), LineId, Line->Visemas);
 }
 
@@ -576,7 +579,9 @@ void UPatientVoiceComponent::ApplyMorphs() {
   SetFaceValue(Mesh,
                {JawOpenMorph, TEXT("jawOpen"),
                 TEXT("head_wm1_jawOpen"), TEXT("JawOpen"),
-                TEXT("CTRL_expressions_jawOpen"), TEXT("CTRL_C_jaw_ty"),
+                TEXT("CTRL_expressions.jawOpen"),
+                TEXT("CTRL_expressions_jawOpen"),
+                TEXT("CTRL_C_jaw.ty"), TEXT("CTRL_C_jaw_ty"),
                 TEXT("CTRL_C_jaw"),
                 TEXT("head_lod0_mesh__jaw_open")},
                JawVal);
@@ -593,6 +598,14 @@ void UPatientVoiceComponent::ApplyMorphs() {
                 TEXT("mouthPucker_R"),
                 TEXT("MouthFunnel"),
                 TEXT("MouthPucker"),
+                TEXT("CTRL_expressions.mouthFunnelUL"),
+                TEXT("CTRL_expressions.mouthFunnelUR"),
+                TEXT("CTRL_expressions.mouthFunnelDL"),
+                TEXT("CTRL_expressions.mouthFunnelDR"),
+                TEXT("CTRL_expressions.mouthLipsPurseUL"),
+                TEXT("CTRL_expressions.mouthLipsPurseUR"),
+                TEXT("CTRL_expressions.mouthLipsPurseDL"),
+                TEXT("CTRL_expressions.mouthLipsPurseDR"),
                 TEXT("CTRL_expressions_mouthFunnelUL"),
                 TEXT("CTRL_expressions_mouthFunnelUR"),
                 TEXT("CTRL_expressions_mouthFunnelDL"),
@@ -602,6 +615,10 @@ void UPatientVoiceComponent::ApplyMorphs() {
                 TEXT("CTRL_expressions_mouthLipsPurseDL"),
                 TEXT("CTRL_expressions_mouthLipsPurseDR"),
                 TEXT("CTRL_expressions_mouthFunnel"),
+                TEXT("CTRL_L_mouth_funnelU.ty"),
+                TEXT("CTRL_R_mouth_funnelU.ty"),
+                TEXT("CTRL_L_mouth_funnelD.ty"),
+                TEXT("CTRL_R_mouth_funnelD.ty"),
                 TEXT("CTRL_L_mouth_funnelU_ty"),
                 TEXT("CTRL_R_mouth_funnelU_ty"),
                 TEXT("CTRL_L_mouth_funnelD_ty"),
@@ -622,10 +639,16 @@ void UPatientVoiceComponent::ApplyMorphs() {
                 TEXT("mouthStretchR"),
                 TEXT("MouthStretchLeft"),
                 TEXT("MouthStretchRight"),
+                TEXT("CTRL_expressions.mouthStretchL"),
+                TEXT("CTRL_expressions.mouthStretchR"),
+                TEXT("CTRL_expressions.mouthCornerWideL"),
+                TEXT("CTRL_expressions.mouthCornerWideR"),
                 TEXT("CTRL_expressions_mouthStretchL"),
                 TEXT("CTRL_expressions_mouthStretchR"),
                 TEXT("CTRL_expressions_mouthCornerWideL"),
                 TEXT("CTRL_expressions_mouthCornerWideR"),
+                TEXT("CTRL_L_mouth_stretch.ty"),
+                TEXT("CTRL_R_mouth_stretch.ty"),
                 TEXT("CTRL_L_mouth_stretch_ty"),
                 TEXT("CTRL_R_mouth_stretch_ty"),
                 TEXT("CTRL_L_mouth_stretch"),
@@ -637,8 +660,12 @@ void UPatientVoiceComponent::ApplyMorphs() {
   SetFaceValue(
       Mesh,
       {LowerLipInMorph, TEXT("mouthLowerLipBiteL"), TEXT("mouthLowerLipBiteR"),
-       TEXT("MouthRollLower"), TEXT("CTRL_expressions_mouthLowerLipBiteL"),
+       TEXT("MouthRollLower"),
+       TEXT("CTRL_expressions.mouthLowerLipBiteL"),
+       TEXT("CTRL_expressions.mouthLowerLipBiteR"),
+       TEXT("CTRL_expressions_mouthLowerLipBiteL"),
        TEXT("CTRL_expressions_mouthLowerLipBiteR"),
+       TEXT("CTRL_L_mouth_lipBiteD.ty"), TEXT("CTRL_R_mouth_lipBiteD.ty"),
        TEXT("CTRL_L_mouth_lipBiteD_ty"), TEXT("CTRL_R_mouth_lipBiteD_ty"),
        TEXT("CTRL_L_mouth_lipBiteD"), TEXT("CTRL_R_mouth_lipBiteD"),
        TEXT("head_lod0_mesh__mouth_lowerLipBite_L"),
@@ -656,6 +683,14 @@ void UPatientVoiceComponent::ApplyMorphs() {
                 TEXT("MouthPressLeft"),
                 TEXT("MouthPressRight"),
                 TEXT("MouthClose"),
+                TEXT("CTRL_expressions.mouthPressUL"),
+                TEXT("CTRL_expressions.mouthPressUR"),
+                TEXT("CTRL_expressions.mouthPressDL"),
+                TEXT("CTRL_expressions.mouthPressDR"),
+                TEXT("CTRL_expressions.mouthLipsTogetherUL"),
+                TEXT("CTRL_expressions.mouthLipsTogetherUR"),
+                TEXT("CTRL_expressions.mouthLipsTogetherDL"),
+                TEXT("CTRL_expressions.mouthLipsTogetherDR"),
                 TEXT("CTRL_expressions_mouthPressUL"),
                 TEXT("CTRL_expressions_mouthPressUR"),
                 TEXT("CTRL_expressions_mouthPressDL"),
@@ -664,6 +699,8 @@ void UPatientVoiceComponent::ApplyMorphs() {
                 TEXT("CTRL_expressions_mouthLipsTogetherUR"),
                 TEXT("CTRL_expressions_mouthLipsTogetherDL"),
                 TEXT("CTRL_expressions_mouthLipsTogetherDR"),
+                TEXT("CTRL_L_mouth_lipsPressU.ty"),
+                TEXT("CTRL_R_mouth_lipsPressU.ty"),
                 TEXT("CTRL_L_mouth_lipsPressU_ty"),
                 TEXT("CTRL_R_mouth_lipsPressU_ty"),
                 TEXT("CTRL_L_mouth_lipsPressU"),
@@ -680,8 +717,15 @@ void UPatientVoiceComponent::ApplyMorphs() {
       Mesh,
       {UpperLipUpMorph, TEXT("mouthUpperLipRaiseL"),
        TEXT("mouthUpperLipRaiseR"), TEXT("MouthUpperUpLeft"),
-       TEXT("MouthUpperUpRight"), TEXT("CTRL_expressions_mouthUpperLipRaiseL"),
+       TEXT("MouthUpperUpRight"),
+       TEXT("CTRL_expressions.mouthUpperLipRaiseL"),
+       TEXT("CTRL_expressions.mouthUpperLipRaiseR"),
+       TEXT("CTRL_expressions_mouthUpperLipRaiseL"),
        TEXT("CTRL_expressions_mouthUpperLipRaiseR"),
+       TEXT("CTRL_L_mouth_upperLipRaise.ty"),
+       TEXT("CTRL_R_mouth_upperLipRaise.ty"),
+       TEXT("CTRL_L_mouth_upperLipRaise_ty"),
+       TEXT("CTRL_R_mouth_upperLipRaise_ty"),
        TEXT("CTRL_L_mouth_upperLipRaise"), TEXT("CTRL_R_mouth_upperLipRaise"),
        TEXT("head_lod0_mesh__mouth_upperLipRaise_left"),
        TEXT("head_lod0_mesh__mouth_upperLipRaise_right")},
@@ -690,6 +734,6 @@ void UPatientVoiceComponent::ApplyMorphs() {
   // 7. TongueUp
   const float TongueVal = CurrentMouth[TongueUp];
   SetFaceValue(
-      Mesh, {TongueUpMorph, TEXT("TongueOut"), TEXT("CTRL_C_tongue_tipMove")},
+      Mesh, {TongueUpMorph, TEXT("TongueOut"), TEXT("CTRL_C_tongue_tipMove.ty"), TEXT("CTRL_C_tongue_tipMove")},
       TongueVal);
 }
