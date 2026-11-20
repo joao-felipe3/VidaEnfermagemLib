@@ -646,12 +646,13 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
     // TOM CONFUSO / INCERTEZA / ESTRANHAMENTO:
     // Rosto enrugado na testa (BrowDown 0.85), dorso nasal enrugado (NoseWrinkle 0.78),
     // sobrancelhas arqueadas inquisitivas (Quizzical Asym 0.75), queixo tenso de dúvida e head tilt
+    // Squint sutil (0.14) mantém os olhos abertos e relaxados, sem fechar em fresta
     EmotionSmile = -0.30f;
     EmotionBrowDown = 0.85f;
     EmotionBrowInnerUp = 0.65f;
     EmotionNoseWrinkle = 0.78f;
-    EmotionChinRaise = 0.65f;
-    EmotionSquint = 0.50f;
+    EmotionChinRaise = 0.25f;
+    EmotionSquint = 0.14f;
     TargetQuizzicalAsym = 0.75f;
     TargetHeadRoll = 3.6f;
     TargetHeadPitch = 1.8f;
@@ -663,9 +664,9 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
     EmotionBrowDown = 0.45f;
     EmotionBrowInnerUp = 0.55f;
     EmotionNoseWrinkle = 0.25f;
-    EmotionChinRaise = 0.55f;
-    EmotionCheekCompress = 0.40f;
-    EmotionSquint = 0.35f;
+    EmotionChinRaise = 0.20f;
+    EmotionCheekCompress = 0.20f;
+    EmotionSquint = 0.10f;
     TargetQuizzicalAsym = 0.40f;
     TargetHeadRoll = 2.4f;
     TargetHeadPitch = 1.4f;
@@ -677,9 +678,9 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
     EmotionBrowInnerUp = 0.82f;
     EmotionBrowDown = 0.35f;
     EmotionSmile = 0.05f;
-    EmotionSquint = 0.38f;
-    EmotionChinRaise = 0.45f;
-    EmotionCheekCompress = 0.30f;
+    EmotionSquint = 0.10f;
+    EmotionChinRaise = 0.18f;
+    EmotionCheekCompress = 0.15f;
     TargetHeadPitch = -2.0f;
     break;
 
@@ -689,7 +690,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
     EmotionBrowUp = 0.75f;
     EmotionBrowInnerUp = 0.75f;
     EmotionNoseWrinkle = 0.65f;
-    EmotionChinRaise = 0.60f;
+    EmotionChinRaise = 0.25f;
     TargetEyeWide = 0.70f;
     TargetHeadPitch = -3.5f;
     break;
@@ -699,7 +700,7 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
     EmotionSmile = 0.38f;
     EmotionBrowDown = -0.35f;
     EmotionBrowUp = 0.25f;
-    EmotionSquint = 0.20f;
+    EmotionSquint = 0.06f;
     TargetQuizzicalAsym = 0.0f;
     TargetHeadRoll = 0.0f;
     TargetHeadPitch = 0.0f;
@@ -766,21 +767,20 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
   BrowDown = FMath::FInterpTo(BrowDown, WantedBrowDown, DeltaTime, 7.5f);
 
   // 4. CONTRAÇÃO OCULAR / SQUINT (AU6 Cheek Raiser + AU7 Lid Tightener):
-  // - Tônus de atenção vivo de fundo (elimina o efeito de manequim estático e
-  // olhar esbugalhado)
+  // - Tônus de atenção vivo de fundo (sutil, mantém o olhar vivo, focado e relaxado)
   const float BaseAttentiveSquint =
-      Engagement * (0.10f + IdleAttentiveLift * 0.30f);
+      Engagement * (0.04f + IdleAttentiveLift * 0.12f);
   // - Sorriso Duchenne autêntico nos cantos dos olhos
-  const float SmileDuchenneSquint = Smile * 0.42f;
-  // - Expressividade dinâmica de fala (a musculatura periocular flexiona com a
-  // ênfase silábica)
-  const float SpeechSquint = 0.20f * SpeechActivity + 0.25f * SpeechPeak;
+  const float SmileDuchenneSquint = Smile * 0.20f;
+  // - Expressividade dinâmica de fala (a musculatura periocular flexiona com suavidade)
+  const float SpeechSquint = 0.04f * SpeechActivity + 0.06f * SpeechPeak;
   // - Concentração / preocupação clínica
-  const float ConcernSquint = BrowDown * 0.22f;
+  const float ConcernSquint = BrowDown * 0.12f;
 
+  // Limite estrito de 0.28: impede que os olhos se fechem em fresta, mantendo a abertura natural e relaxada
   const float WantedSquint = FMath::Clamp(
       BaseAttentiveSquint + SmileDuchenneSquint + SpeechSquint + ConcernSquint + EmotionSquint,
-      0.0f, 0.85f);
+      0.0f, 0.28f);
   Squint = FMath::FInterpTo(Squint, WantedSquint, DeltaTime, 7.0f);
 
   // 5. ATUALIZAÇÃO DAS REAÇÕES CLÍNICAS (DOR, PREOCUPAÇÃO, HESITAÇÃO)
@@ -827,26 +827,25 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
       FMath::Clamp(ClinicalNoseWrinkle + CorrugatorNoseSynergy + EmotionNoseWrinkle, 0.0f, 0.90f);
 
   // 9. ELEVAÇÃO DO QUEIXO / CHIN RAISE (AU17 Mentalis):
-  // - Enrugamento do queixo e projeção do lábio inferior: dúvida, hesitação,
-  // contenção emocional
+  // - Enrugamento do queixo e projeção do lábio inferior: dúvida, hesitação, contenção emocional moderada
   const float ClinicalChinRaise =
-      0.80f * ForcedHesitation + 0.25f * ForcedConcern;
+      0.60f * ForcedHesitation + 0.20f * ForcedConcern;
   const float IdleThoughtChin =
-      (ThoughtWave < -0.15f) ? (-ThoughtWave - 0.15f) * 0.25f : 0.0f;
-  const float SpeechChinRaise = 0.16f * SpeechActivity + 0.12f * SpeechPeak;
+      (ThoughtWave < -0.15f) ? (-ThoughtWave - 0.15f) * 0.20f : 0.0f;
+  const float SpeechChinRaise = 0.10f * SpeechActivity + 0.08f * SpeechPeak;
   const float WantedChinRaise = FMath::Clamp(
-      ClinicalChinRaise + IdleThoughtChin + SpeechChinRaise + EmotionChinRaise, 0.0f, 0.80f);
+      ClinicalChinRaise + IdleThoughtChin + SpeechChinRaise + EmotionChinRaise, 0.0f, 0.50f);
 
   // 10. COMPRESSÃO DAS BOCHECHAS E ELEVAÇÃO MALAR (AU6 CheekRaiser + AU14 Buccinator):
   // - Tônus bucal ativo: sustentação do volume orofacial na fala, modíolo no
   // sorriso e tensão na hesitação
-  const float SpeechCheekCompress = 0.28f * SpeechActivity + 0.28f * SpeechPeak;
+  const float SpeechCheekCompress = 0.12f * SpeechActivity + 0.12f * SpeechPeak;
   const float ClinicalCheekCompress =
-      0.50f * ForcedHesitation + 0.30f * ForcedPain;
-  const float SmileCheekCompress = 0.30f * WantedSmile;
+      0.35f * ForcedHesitation + 0.20f * ForcedPain;
+  const float SmileCheekCompress = 0.25f * WantedSmile;
   const float WantedCheekCompress = FMath::Clamp(
       SpeechCheekCompress + ClinicalCheekCompress + SmileCheekCompress, 0.0f,
-      0.85f);
+      0.40f);
 
   BrowInnerUp =
       FMath::FInterpTo(BrowInnerUp, WantedBrowInnerUp, DeltaTime, 8.0f);
@@ -860,15 +859,14 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
 
   // 11. GAZE-EYELID SYNERGY (Inervação óculo-palpebral fisiológica de Hering):
   // Quando os olhos olham para baixo (NormPitch < 0), a pálpebra superior desce
-  // suavemente para acompanhar a córnea Isso impede 100% de exposição
-  // artificial da esclera superior ("olhar arregalado/esbugalhado")
+  // suavemente para acompanhar a córnea sem cobrir a pupila em excesso
   float GazeLidFollow = 0.0f;
   if (const UPatientAnimInstance *Instance = AnimInstance.Get()) {
     const float SafeMaxPitch = FMath::Max(MaxEyePitch, 1.0f);
     const float NormPitch =
         FMath::Clamp(Instance->EyePitch / SafeMaxPitch, -1.0f, 1.0f);
     if (NormPitch < 0.0f) {
-      GazeLidFollow = -NormPitch * 0.22f;
+      GazeLidFollow = -NormPitch * 0.12f;
     }
   }
   const float EffectiveBlink =
@@ -1233,8 +1231,13 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
   }
 
   const UPatientVoiceComponent *VoiceComp = Voice.Get();
+  const float Jaw = VoiceComp ? VoiceComp->GetJawOpen() : 0.0f;
   const float Pucker = VoiceComp ? VoiceComp->GetMouthPucker() : 0.0f;
   const float Wide = VoiceComp ? VoiceComp->GetMouthWide() : 0.0f;
+  const float LipIn = VoiceComp ? VoiceComp->GetLowerLipIn() : 0.0f;
+  const float LipsPress = VoiceComp ? VoiceComp->GetLipsPress() : 0.0f;
+  const float UpperLipUp = VoiceComp ? VoiceComp->GetUpperLipUp() : 0.0f;
+  const float TongueUp = VoiceComp ? VoiceComp->GetTongueUp() : 0.0f;
 
   // Alimenta as propriedades dos UPatientAnimInstance (Body e Face) para
   // avaliação procedural
@@ -1242,9 +1245,13 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
     if (!Inst)
       return;
     Inst->BlinkWeight = EffectiveBlink;
-    Inst->JawOpen = Speech;
+    Inst->JawOpen = Jaw;
     Inst->MouthPucker = Pucker;
     Inst->MouthWide = Wide;
+    Inst->LowerLipIn = LipIn;
+    Inst->LipsPress = LipsPress;
+    Inst->UpperLipUp = UpperLipUp;
+    Inst->TongueUp = TongueUp;
     Inst->Smile = Smile;
     Inst->Frown = MouthFrown;
     Inst->BrowInnerUp = BrowInnerUp;

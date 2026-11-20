@@ -390,22 +390,24 @@ void UPatientVoiceComponent::GetShapeWeights(TCHAR Shape,
   // e TongueUp para cada forma do Rhubarb: A = M/B/P, B = K/S/T/I, C = E, D =
   // A, E = O, F = U/W, G = F/V, H = L, X = repouso
   static const TMap<TCHAR, TArray<float>> Shapes = {
-      // A = M/B/P (oclusiva bilabial: lábios selados com pressão firme)
-      {TEXT('A'), {0.00f, 0.00f, 0.00f, 0.00f, 0.55f, 0.00f, 0.00f}},
+      // A = M/B/P (oclusiva bilabial: lábios selados com compressão firme)
+      {TEXT('A'), {0.00f, 0.00f, 0.00f, 0.00f, 0.70f, 0.00f, 0.00f}},
       // B = K/S/T/I (dental/alveolar e semivogais: dentes próximos, leve abertura lateral)
-      {TEXT('B'), {0.10f, 0.00f, 0.12f, 0.00f, 0.00f, 0.05f, 0.10f}},
+      {TEXT('B'), {0.08f, 0.00f, 0.10f, 0.00f, 0.00f, 0.04f, 0.08f}},
       // C = E / Ê / É (vogal média não-arredondada: boca alargada, abertura moderada)
-      {TEXT('C'), {0.24f, 0.00f, 0.18f, 0.00f, 0.00f, 0.05f, 0.00f}},
+      {TEXT('C'), {0.20f, 0.00f, 0.16f, 0.00f, 0.00f, 0.04f, 0.00f}},
       // D = A / Á (vogal aberta: abertura natural da mandíbula em fala coloquial)
-      {TEXT('D'), {0.40f, 0.00f, 0.08f, 0.00f, 0.00f, 0.04f, 0.00f}},
+      {TEXT('D'), {0.32f, 0.00f, 0.06f, 0.00f, 0.00f, 0.05f, 0.00f}},
       // E = O / Ó (vogal posterior média arredondada: formato oval/arredondado moderado)
-      {TEXT('E'), {0.22f, 0.32f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f}},
+      {TEXT('E'), {0.18f, 0.30f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f}},
       // F = U / W (vogal posterior fechada arredondada: bico labial)
-      {TEXT('F'), {0.12f, 0.45f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f}},
+      {TEXT('F'), {0.10f, 0.38f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f}},
       // G = F / V (fricativa labiodental: lábio inferior aproxima dos incisivos)
-      {TEXT('G'), {0.08f, 0.00f, 0.05f, 0.40f, 0.00f, 0.10f, 0.00f}},
+      {TEXT('G'), {0.06f, 0.00f, 0.04f, 0.38f, 0.00f, 0.06f, 0.00f}},
       // H = L / R / LH (líquida alveolar: ponta da língua elevada)
-      {TEXT('H'), {0.20f, 0.00f, 0.06f, 0.00f, 0.00f, 0.04f, 0.45f}},
+      {TEXT('H'), {0.12f, 0.00f, 0.06f, 0.00f, 0.00f, 0.04f, 0.32f}},
+      // X = repouso / silêncio
+      {TEXT('X'), {0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f}},
   };
 
   const TArray<float> *Weights = Shapes.Find(Shape);
@@ -454,7 +456,7 @@ void UPatientVoiceComponent::UpdateVisemeTarget() {
 
   // Sílabas mais fortes abrem mais a boca sem abafar a forma fonética
   const float Loudness = FMath::Clamp(Envelope * EnvelopeGain, 0.0f, 1.0f);
-  Weights[Jaw] *= FMath::Lerp(0.85f, 1.25f, Loudness) * JawScale;
+  Weights[Jaw] *= FMath::Lerp(0.80f, 1.15f, Loudness) * JawScale;
 
   for (int32 Channel = 0; Channel < NumChannels; ++Channel) {
     TargetMouth[Channel] =
@@ -469,14 +471,14 @@ void UPatientVoiceComponent::HandleEnvelope(const USoundWave *PlayingSoundWave,
     const float Loudness =
         FMath::Clamp(EnvelopeValue * EnvelopeGain * JawScale, 0.0f, 1.0f) *
         MouthIntensity;
-    TargetMouth[Jaw] = Loudness;
+    TargetMouth[Jaw] = Loudness * 0.32f;
     // Modulação procedural orgânica: adiciona leve abertura lateral nas vogais
     // e arredondamento rítmico
     const float SyllableCycle = FMath::Sin(SpeechTime * 14.0f);
     TargetMouth[Wide] =
-        Loudness * FMath::Clamp(SyllableCycle * 0.35f, 0.0f, 0.30f);
+        Loudness * FMath::Clamp(SyllableCycle * 0.35f, 0.0f, 0.25f);
     TargetMouth[Pucker] =
-        Loudness * FMath::Clamp(-SyllableCycle * 0.25f, 0.0f, 0.25f);
+        Loudness * FMath::Clamp(-SyllableCycle * 0.25f, 0.0f, 0.20f);
   }
 }
 
@@ -521,21 +523,16 @@ void UPatientVoiceComponent::TickComponent(
     if (Cues.Num() > 0) {
       UpdateVisemeTarget();
     } else {
-      // Articulação procedural orgânica enquanto o áudio estiver tocando
+      // Articulação procedural orgânica enquanto o áudio estiver tocando (sem cues Rhubarb)
       const float Loudness =
           FMath::Clamp(Envelope * EnvelopeGain * JawScale, 0.0f, 1.0f) *
           MouthIntensity;
-      const float ProceduralJaw =
-          (0.18f + 0.12f * FMath::Sin(SpeechTime * 14.0f) *
-                       FMath::Sin(SpeechTime * 7.5f)) *
-          MouthIntensity;
-      TargetMouth[Jaw] = FMath::Clamp(
-          FMath::Max(Loudness * 0.45f, ProceduralJaw),
-          0.06f * MouthIntensity, 0.40f * MouthIntensity);
-      TargetMouth[Wide] =
-          0.10f * MouthIntensity +
-          0.08f * MouthIntensity * FMath::Cos(SpeechTime * 10.0f);
-      TargetMouth[UpperUp] = 0.08f * TargetMouth[Jaw];
+      const float SyllableCycle =
+          0.5f + 0.5f * FMath::Sin(SpeechTime * 13.0f) * FMath::Cos(SpeechTime * 6.5f);
+      TargetMouth[Jaw] =
+          Loudness * FMath::Clamp(0.16f + 0.16f * SyllableCycle, 0.0f, 0.32f);
+      TargetMouth[Wide] = Loudness * 0.08f * MouthIntensity;
+      TargetMouth[UpperUp] = 0.06f * TargetMouth[Jaw];
     }
   }
 
@@ -566,12 +563,16 @@ void UPatientVoiceComponent::ApplyMorphs() {
   }
 
   // Se o paciente tiver UPatientAnimInstance ativo (MetaHuman Emanuel),
-  // sincroniza as curvas na avaliação
+  // sincroniza todas as curvas fonéticas na avaliação
   if (UPatientAnimInstance *FaceInst =
           Cast<UPatientAnimInstance>(Mesh->GetAnimInstance())) {
     FaceInst->JawOpen = CurrentMouth[Jaw];
     FaceInst->MouthPucker = CurrentMouth[Pucker];
     FaceInst->MouthWide = CurrentMouth[Wide];
+    FaceInst->LowerLipIn = CurrentMouth[LipIn];
+    FaceInst->LipsPress = CurrentMouth[Press];
+    FaceInst->UpperLipUp = CurrentMouth[UpperUp];
+    FaceInst->TongueUp = CurrentMouth[TongueUp];
   }
 
   // 1. Jaw (abertura de mandíbula / vogais abertas - NUNCA jawOpenExtreme em fala normal)

@@ -106,16 +106,15 @@ public:
             meta = (ClampMin = "0", ClampMax = "1.5"))
   float MouthIntensity = 1.0f;
 
-  // Atraso dos visemas em segundos, para compensar a latência de áudio do
-  // dispositivo
+  // Atraso dos visemas em segundos (-0.04s compensa os ~40ms de latência do buffer de áudio do dispositivo)
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice|LipSync")
-  float VisemeTimeOffset = 0.0f;
+  float VisemeTimeOffset = -0.04f;
 
   // Multiplicador do envelope do áudio (0..1 de volume). Sem visemas, é a
   // abertura da boca; com visemas, modula a mandíbula pelo volume
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice|LipSync",
             meta = (ClampMin = "0"))
-  float EnvelopeGain = 4.0f;
+  float EnvelopeGain = 3.5f;
 
   // Quanto o volume da voz abre ou fecha a mandíbula em relação ao visema (0 =
   // nada)
@@ -123,28 +122,26 @@ public:
             meta = (ClampMin = "0", ClampMax = "1"))
   float EnvelopeInfluence = 0.35f;
 
-  // Antecipação do próximo visema em segundos (coarticulação: a boca já se
-  // prepara para o som seguinte)
+  // Antecipação do próximo visema em segundos (coarticulação: 55ms para transição contínua sem perder definição)
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice|LipSync",
             meta = (ClampMin = "0"))
-  float CoarticulationTime = 0.08f;
+  float CoarticulationTime = 0.055f;
 
   // Variação aleatória (±) da força de cada visema, para a fala não parecer
   // mecânica
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice|LipSync",
             meta = (ClampMin = "0", ClampMax = "0.5"))
-  float ShapeVariation = 0.12f;
+  float ShapeVariation = 0.08f;
 
   // Velocidade de transição dos lábios e da língua
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice|LipSync",
             meta = (ClampMin = "0"))
-  float SmoothingSpeed = 18.0f;
+  float SmoothingSpeed = 20.0f;
 
-  // Velocidade de transição da mandíbula (mais ágil para acompanhar o ritmo das
-  // sílabas)
+  // Velocidade de transição da mandíbula (ágil para acompanhar o ritmo das sílabas e fechar nos fonemas oclusivos)
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice|LipSync",
             meta = (ClampMin = "0"))
-  float JawSmoothingSpeed = 16.0f;
+  float JawSmoothingSpeed = 22.0f;
 
   // Multiplicador da abertura da mandíbula (permite ajuste fino no Details da
   // Unreal em tempo real)
@@ -156,10 +153,13 @@ public:
   UPROPERTY(BlueprintReadOnly, Category = "Voice|LipSync")
   float MouthOpen = 0.0f;
 
+  float GetJawOpen() const { return CurrentMouth[Jaw]; }
   float GetMouthPucker() const { return CurrentMouth[Pucker]; }
   float GetMouthWide() const { return CurrentMouth[Wide]; }
   float GetLowerLipIn() const { return CurrentMouth[LipIn]; }
   float GetLipsPress() const { return CurrentMouth[Press]; }
+  float GetUpperLipUp() const { return CurrentMouth[UpperUp]; }
+  float GetTongueUp() const { return CurrentMouth[TongueUp]; }
   void SetPatientMesh(USkeletalMeshComponent *InMesh) { PatientMesh = InMesh; }
   USkeletalMeshComponent *GetPatientMesh() const { return PatientMesh.Get(); }
 

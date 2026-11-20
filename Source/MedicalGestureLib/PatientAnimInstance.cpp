@@ -333,6 +333,8 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	}
 
 	// 2. Mandíbula / Fala (Jaw Open - fala natural sem distorção extrema)
+	// Quando há compressão labial (LipsPress nos fonemas M, B, P), a mandíbula modera para vedar os lábios
+	const float EffectiveJaw = FMath::Clamp(JawOpen * (1.0f - LipsPress * 0.80f), 0.0f, 1.0f);
 	for (FName Name : {
 		FName(TEXT("CTRL_expressions.jawOpen")),
 		FName(TEXT("CTRL_expressions_jawOpen")),
@@ -343,13 +345,13 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		FName(TEXT("JawOpen"))
 	})
 	{
-		SetFaceCurve(Name, JawOpen, false);
+		SetFaceCurve(Name, EffectiveJaw, false);
 	}
 	for (FName Name : {
 		FName(TEXT("head_lod0_mesh__jaw_open")), FName(TEXT("head_wm1_jawOpen"))
 	})
 	{
-		SetFaceCurve(Name, JawOpen, true);
+		SetFaceCurve(Name, EffectiveJaw, true);
 	}
 
 	// 3. Sorriso (Smile / Mouth Corner Pull)
@@ -532,7 +534,8 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		SetFaceCurve(Name, Squint, true);
 	}
 
-	// 9. Bochechas (Cheek Raise)
+	// 9. Bochechas (Cheek Raise) - tônus malar suave sem ocluir a esclera inferior
+	const float EffectiveCheekRaise = CheekRaise * 0.65f;
 	for (FName Name : {
 		FName(TEXT("CTRL_expressions.eyeCheekRaiseL")), FName(TEXT("CTRL_expressions.eyeCheekRaiseR")),
 		FName(TEXT("CTRL_expressions_eyeCheekRaiseL")), FName(TEXT("CTRL_expressions_eyeCheekRaiseR")),
@@ -544,14 +547,14 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		FName(TEXT("CheekSquintLeft")), FName(TEXT("CheekSquintRight"))
 	})
 	{
-		SetFaceCurve(Name, CheekRaise, false);
+		SetFaceCurve(Name, EffectiveCheekRaise, false);
 	}
 	for (FName Name : {
 		FName(TEXT("head_lod0_mesh__eye_cheekRaise_L")), FName(TEXT("head_lod0_mesh__eye_cheekRaise_R")),
 		FName(TEXT("cartilage_lod0_mesh__eye_cheekRaise_L")), FName(TEXT("cartilage_lod0_mesh__eye_cheekRaise_R"))
 	})
 	{
-		SetFaceCurve(Name, CheekRaise, true);
+		SetFaceCurve(Name, EffectiveCheekRaise, true);
 	}
 
 	// 9b. Sulco Nasolabial e Modíolo / Dimple (volume orofacial vivo na fala e no sorriso)
@@ -749,6 +752,7 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	// 17. Língua (TongueUp - fonemas L, R, LH)
 	for (FName Name : {
+		FName(TEXT("CTRL_C_tongue_tipMove.ty")), FName(TEXT("CTRL_C_tongue_bendTwist.ty")),
 		FName(TEXT("CTRL_C_tongue_tipMove_ty")), FName(TEXT("CTRL_C_tongue_bendTwist_ty")),
 		FName(TEXT("CTRL_C_tongue_tipMove")), FName(TEXT("TongueOut"))
 	})
