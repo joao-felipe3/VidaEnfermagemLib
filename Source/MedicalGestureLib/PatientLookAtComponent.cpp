@@ -210,6 +210,12 @@ void UPatientLookAtComponent::EnsureInitialized() {
       Pose = Cast<UAnimSequenceBase>(MeshComponent->AnimationData.AnimToPlay);
     }
     if (Pose) {
+      if (!ArmOverlayPose) {
+        ArmOverlayPose = LoadObject<UAnimSequenceBase>(
+            nullptr,
+            TEXT("/Game/MetaHumans/Emanuel/Sitted_Ajustado.Sitted_Ajustado"));
+      }
+
       MeshComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
       MeshComponent->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
       UPatientAnimInstance *Instance =
@@ -230,6 +236,9 @@ void UPatientLookAtComponent::EnsureInitialized() {
         Instance->HeadSpeed = HeadSpeed;
         Instance->RightArmOffset = RightArmOffset;
         Instance->RightForeArmOffset = RightForeArmOffset;
+        Instance->LeftArmOffset = LeftArmOffset;
+        Instance->LeftForeArmOffset = LeftForeArmOffset;
+        Instance->TorsoPitchOffset = TorsoPitchOffset;
         AnimInstance = Instance;
 
         UE_LOG(LogTemp, Warning,
@@ -1310,6 +1319,9 @@ void UPatientLookAtComponent::TickComponent(
   Instance->ArmOverlayPose = ArmOverlayPose;
   Instance->RightArmOffset = RightArmOffset;
   Instance->RightForeArmOffset = RightForeArmOffset;
+  Instance->LeftArmOffset = LeftArmOffset;
+  Instance->LeftForeArmOffset = LeftForeArmOffset;
+  Instance->TorsoPitchOffset = TorsoPitchOffset;
   Instance->MaxHeadYaw = MaxHeadYaw;
   Instance->MaxHeadPitch = MaxHeadPitch;
   Instance->MaxHeadPitchDown = MaxHeadPitchDown;

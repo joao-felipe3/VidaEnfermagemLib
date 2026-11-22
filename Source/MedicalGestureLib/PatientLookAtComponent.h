@@ -53,12 +53,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
 	FVector TargetOffset = FVector::ZeroVector;
 
-	// Offset procedural do braço direito para evitar que a mão penetre na perna na animação Sitted
+	// Offset procedural do braço direito para evitar que o braço colida com a cadeira de coleta
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightArmOffset = FRotator(0.0f, -12.0f, 8.0f);
+	FRotator RightArmOffset = FRotator::ZeroRotator;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightForeArmOffset = FRotator(0.0f, -8.0f, 0.0f);
+	FRotator RightForeArmOffset = FRotator::ZeroRotator;
+
+	// Offset procedural do braço esquerdo para evitar cotovelo muito aberto e ajustar com a perna/cadeira
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator LeftArmOffset = FRotator::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator LeftForeArmOffset = FRotator::ZeroRotator;
+
+	// Offset de inclinação da coluna/tronco (Pitch em graus; > 0 reclina mais no encosto, < 0 inclina para a frente)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	float TorsoPitchOffset = 0.0f;
 
 	// Olhar para o estudante sempre que o paciente estiver falando, mesmo de longe
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")

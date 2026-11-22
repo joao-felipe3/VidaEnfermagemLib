@@ -47,6 +47,9 @@ private:
 	float HeadSpeed = 3.5f;
 	FRotator RightArmOffset = FRotator::ZeroRotator;
 	FRotator RightForeArmOffset = FRotator::ZeroRotator;
+	FRotator LeftArmOffset = FRotator::ZeroRotator;
+	FRotator LeftForeArmOffset = FRotator::ZeroRotator;
+	float TorsoPitchOffset = 0.0f;
 
 	// Curvas faciais transferidas para FPoseContext na avaliação
 	float BlinkWeight = 0.0f;
@@ -150,6 +153,15 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
 	FRotator RightForeArmOffset = FRotator::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator LeftArmOffset = FRotator::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator LeftForeArmOffset = FRotator::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	float TorsoPitchOffset = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
 	bool bIsFaceInstance = false;

@@ -54,6 +54,9 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	HeadSpeed = Instance->HeadSpeed;
 	RightArmOffset = Instance->RightArmOffset;
 	RightForeArmOffset = Instance->RightForeArmOffset;
+	LeftArmOffset = Instance->LeftArmOffset;
+	LeftForeArmOffset = Instance->LeftForeArmOffset;
+	TorsoPitchOffset = Instance->TorsoPitchOffset;
 
 	// Transfere as curvas faciais para a avaliação do pose
 	BlinkWeight = Instance->BlinkWeight;
@@ -940,7 +943,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	// Postura do tronco acoplada à emoção: recuo em alerta/defensivo (-2.2°) ou leve atenção em dúvida (+0.8°)
 	const float EmotionSpinePitch = (-2.2f * SmoothedDefensive) + (0.8f * SmoothedConfused);
 
-	const float TotalSpinePitch = (BreathCurve * 0.85f * SighFactor) + PosturePitch + EmotionSpinePitch;
+	const float TotalSpinePitch = (BreathCurve * 0.85f * SighFactor) + PosturePitch + EmotionSpinePitch + TorsoPitchOffset;
 	const float TotalSpineRoll = PostureRoll;
 	const float TotalBreathZ = ((BreathCurve + 1.0f) * 0.22f * SighFactor) + (SpeechShrug * 0.20f);
 
@@ -1114,6 +1117,23 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	{
 		FTransform& ForeArmLocal = Output.Pose[RightLowerArm];
 		const FQuat OffsetQuat = RightForeArmOffset.Quaternion();
+		ForeArmLocal.SetRotation((ForeArmLocal.GetRotation() * OffsetQuat).GetNormalized());
+	}
+
+	// Ajuste procedural de postura do braço esquerdo para fechar cotovelo ou alinhar com a perna/cadeira
+	const FCompactPoseBoneIndex LeftUpperArm = FindBone({ TEXT("LeftArm"), TEXT("upperarm_l") });
+	const FCompactPoseBoneIndex LeftLowerArm = FindBone({ TEXT("LeftForeArm"), TEXT("lowerarm_l") });
+
+	if (LeftUpperArm != INDEX_NONE && !LeftArmOffset.IsZero())
+	{
+		FTransform& ArmLocal = Output.Pose[LeftUpperArm];
+		const FQuat OffsetQuat = LeftArmOffset.Quaternion();
+		ArmLocal.SetRotation((ArmLocal.GetRotation() * OffsetQuat).GetNormalized());
+	}
+	if (LeftLowerArm != INDEX_NONE && !LeftForeArmOffset.IsZero())
+	{
+		FTransform& ForeArmLocal = Output.Pose[LeftLowerArm];
+		const FQuat OffsetQuat = LeftForeArmOffset.Quaternion();
 		ForeArmLocal.SetRotation((ForeArmLocal.GetRotation() * OffsetQuat).GetNormalized());
 	}
 
