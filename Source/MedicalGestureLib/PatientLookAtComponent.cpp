@@ -1267,6 +1267,10 @@ void UPatientLookAtComponent::UpdateFace(float DeltaTime, bool bSpeaking,
     Inst->QuizzicalAsym = QuizzicalAsym;
     Inst->EmotionHeadRoll = EmotionHeadRoll;
     Inst->EmotionHeadPitch = EmotionHeadPitch;
+    Inst->CurrentEmotionTone = CurrentEmotionTone;
+    Inst->ForcedHesitation = ForcedHesitation;
+    Inst->ForcedConcern = ForcedConcern;
+    Inst->ForcedPain = ForcedPain;
   };
   ApplyFaceCurves(AnimInstance.Get());
   ApplyFaceCurves(FaceAnimInstance.Get());

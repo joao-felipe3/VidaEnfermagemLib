@@ -79,6 +79,10 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	EmotionHeadRoll = Instance->EmotionHeadRoll;
 	EmotionHeadPitch = Instance->EmotionHeadPitch;
 	Speech = Instance->Speech;
+	CurrentEmotionTone = Instance->CurrentEmotionTone;
+	ForcedHesitation = Instance->ForcedHesitation;
+	ForcedConcern = Instance->ForcedConcern;
+	ForcedPain = Instance->ForcedPain;
 	bIsFaceInstance = Instance->bIsFaceInstance;
 
 	// Quando executando na malha Face (MetaHuman), copia a pose e mapa de ossos da malha do corpo (Body)
@@ -920,7 +924,23 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 	// 3. GESTOS CLAVICULARES CONVERSACIONAIS (Micro-elevação de ombros em ênfase de fala)
 	const float SpeechShrug = FMath::Clamp(Speech * 2.2f, 0.0f, 1.0f) * (0.55f + 0.25f * FMath::Sin(LifeTime * 3.8f));
 
-	const float TotalSpinePitch = (BreathCurve * 0.85f * SighFactor) + PosturePitch;
+	// Interpolação suave dos estados emocionais para linguagem corporal do tronco e das mãos
+	const float TargetAnxious = (CurrentEmotionTone == EPatientEmotionTone::Anxious) ? 1.0f : FMath::Max(ForcedConcern, ForcedPain);
+	const float TargetThinking = (CurrentEmotionTone == EPatientEmotionTone::Thinking || bCognitiveGlance) ? 1.0f : ForcedHesitation;
+	const float TargetConfused = (CurrentEmotionTone == EPatientEmotionTone::Confused) ? 1.0f : 0.0f;
+	const float TargetDefensive = (CurrentEmotionTone == EPatientEmotionTone::Defensive) ? 1.0f : 0.0f;
+	const float TargetRelieved = (CurrentEmotionTone == EPatientEmotionTone::Relieved) ? 1.0f : 0.0f;
+
+	SmoothedAnxious = FMath::FInterpTo(SmoothedAnxious, TargetAnxious, DeltaTime, 3.5f);
+	SmoothedThinking = FMath::FInterpTo(SmoothedThinking, TargetThinking, DeltaTime, 4.0f);
+	SmoothedConfused = FMath::FInterpTo(SmoothedConfused, TargetConfused, DeltaTime, 4.0f);
+	SmoothedDefensive = FMath::FInterpTo(SmoothedDefensive, TargetDefensive, DeltaTime, 5.5f);
+	SmoothedRelieved = FMath::FInterpTo(SmoothedRelieved, TargetRelieved, DeltaTime, 3.0f);
+
+	// Postura do tronco acoplada à emoção: recuo em alerta/defensivo (-2.2°) ou leve atenção em dúvida (+0.8°)
+	const float EmotionSpinePitch = (-2.2f * SmoothedDefensive) + (0.8f * SmoothedConfused);
+
+	const float TotalSpinePitch = (BreathCurve * 0.85f * SighFactor) + PosturePitch + EmotionSpinePitch;
 	const float TotalSpineRoll = PostureRoll;
 	const float TotalBreathZ = ((BreathCurve + 1.0f) * 0.22f * SighFactor) + (SpeechShrug * 0.20f);
 
@@ -1096,4 +1116,138 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 		const FQuat OffsetQuat = RightForeArmOffset.Quaternion();
 		ForeArmLocal.SetRotation((ForeArmLocal.GetRotation() * OffsetQuat).GetNormalized());
 	}
+
+	// =========================================================================
+	// 4. LINGUAGEM CORPORAL E MICRO-GESTOS DE MÃOS E DEDOS
+	// =========================================================================
+	const FCompactPoseBoneIndex HandL = FindBone({ TEXT("hand_l"), TEXT("Hand_L") });
+	const FCompactPoseBoneIndex HandR = FindBone({ TEXT("hand_r"), TEXT("Hand_R") });
+
+	const FCompactPoseBoneIndex Thumb1L = FindBone({ TEXT("thumb_01_l") });
+	const FCompactPoseBoneIndex Thumb2L = FindBone({ TEXT("thumb_02_l") });
+	const FCompactPoseBoneIndex Index1L = FindBone({ TEXT("index_01_l") });
+	const FCompactPoseBoneIndex Index2L = FindBone({ TEXT("index_02_l") });
+	const FCompactPoseBoneIndex Index3L = FindBone({ TEXT("index_03_l") });
+	const FCompactPoseBoneIndex Middle1L = FindBone({ TEXT("middle_01_l") });
+	const FCompactPoseBoneIndex Middle2L = FindBone({ TEXT("middle_02_l") });
+	const FCompactPoseBoneIndex Middle3L = FindBone({ TEXT("middle_03_l") });
+	const FCompactPoseBoneIndex Ring1L = FindBone({ TEXT("ring_01_l") });
+	const FCompactPoseBoneIndex Ring2L = FindBone({ TEXT("ring_02_l") });
+	const FCompactPoseBoneIndex Ring3L = FindBone({ TEXT("ring_03_l") });
+	const FCompactPoseBoneIndex Pinky1L = FindBone({ TEXT("pinky_01_l") });
+	const FCompactPoseBoneIndex Pinky2L = FindBone({ TEXT("pinky_02_l") });
+	const FCompactPoseBoneIndex Pinky3L = FindBone({ TEXT("pinky_03_l") });
+
+	const FCompactPoseBoneIndex Index1R = FindBone({ TEXT("index_01_r") });
+	const FCompactPoseBoneIndex Index2R = FindBone({ TEXT("index_02_r") });
+	const FCompactPoseBoneIndex Middle1R = FindBone({ TEXT("middle_01_r") });
+	const FCompactPoseBoneIndex Middle2R = FindBone({ TEXT("middle_02_r") });
+	const FCompactPoseBoneIndex Ring1R = FindBone({ TEXT("ring_01_r") });
+	const FCompactPoseBoneIndex Ring2R = FindBone({ TEXT("ring_02_r") });
+	const FCompactPoseBoneIndex Pinky1R = FindBone({ TEXT("pinky_01_r") });
+	const FCompactPoseBoneIndex Pinky2R = FindBone({ TEXT("pinky_02_r") });
+	const FCompactPoseBoneIndex Thumb1R = FindBone({ TEXT("thumb_01_r") });
+	const FCompactPoseBoneIndex Thumb2R = FindBone({ TEXT("thumb_02_r") });
+
+	// Extração do eixo anatômico de flexão dos nós dos dedos da pose base (Index2L / Index2R são juntas em dobradiça puras)
+	FVector CurlAxisL = FVector(0.0f, 0.0f, 1.0f);
+	if (Index2L != INDEX_NONE)
+	{
+		const FQuat Quat2L = Output.Pose[Index2L].GetRotation();
+		if (Quat2L.GetAngle() > 0.04f)
+		{
+			CurlAxisL = Quat2L.GetRotationAxis();
+		}
+	}
+
+	FVector CurlAxisR = FVector(0.0f, 0.0f, -1.0f);
+	if (Index2R != INDEX_NONE)
+	{
+		const FQuat Quat2R = Output.Pose[Index2R].GetRotation();
+		if (Quat2R.GetAngle() > 0.04f)
+		{
+			CurlAxisR = Quat2R.GetRotationAxis();
+		}
+	}
+
+	auto RotateBoneLocal = [&](FCompactPoseBoneIndex BoneIdx, const FVector& InAxis, float InDegrees)
+	{
+		if (BoneIdx != INDEX_NONE && FMath::Abs(InDegrees) > 0.01f)
+		{
+			FTransform& LocalTransform = Output.Pose[BoneIdx];
+			const FQuat DeltaQ(InAxis, FMath::DegreesToRadians(InDegrees));
+			LocalTransform.SetRotation((LocalTransform.GetRotation() * DeltaQ).GetNormalized());
+		}
+	};
+
+	auto CurlFingerL = [&](FCompactPoseBoneIndex B1, FCompactPoseBoneIndex B2, FCompactPoseBoneIndex B3, float InDegrees)
+	{
+		RotateBoneLocal(B1, CurlAxisL, InDegrees * 0.50f);
+		RotateBoneLocal(B2, CurlAxisL, InDegrees * 0.35f);
+		RotateBoneLocal(B3, CurlAxisL, InDegrees * 0.15f);
+	};
+
+	auto CurlFingerR = [&](FCompactPoseBoneIndex B1, FCompactPoseBoneIndex B2, float InDegrees)
+	{
+		RotateBoneLocal(B1, CurlAxisR, InDegrees * 0.60f);
+		RotateBoneLocal(B2, CurlAxisR, InDegrees * 0.40f);
+	};
+
+	// 1. Respiração nas mãos (inalação relaxa sutilmente os dedos sobre a coxa; expiração pousa)
+	const float BreathHandRelief = -0.70f * BreathCurve;
+
+	// 2. Micro-idling contínuo assíncrono (elimina rigidez estática nas mãos)
+	const float IdleIndex = 0.9f * FMath::Sin(LifeTime * 0.68f) * FMath::Cos(LifeTime * 0.37f);
+	const float IdleMiddle = 0.8f * FMath::Sin(LifeTime * 0.54f + 0.8f);
+	const float IdleRing = 0.7f * FMath::Sin(LifeTime * 0.48f + 1.6f);
+	const float IdlePinky = 0.6f * FMath::Sin(LifeTime * 0.42f + 2.3f);
+	const float IdleThumb = 0.8f * FMath::Sin(LifeTime * 0.61f + 1.1f);
+
+	// 3. Tensão e Tamborilar de Ansiedade / Medo de Agulha (Mão esquerda sobre a coxa)
+	const float AnxiousGrip = 5.0f * SmoothedAnxious;
+	const float TapPhase = LifeTime * 19.0f;
+	const float PinkyTap = FMath::Max(0.0f, FMath::Sin(TapPhase)) * 3.8f * SmoothedAnxious;
+	const float RingTap = FMath::Max(0.0f, FMath::Sin(TapPhase - 0.75f)) * 4.0f * SmoothedAnxious;
+	const float MiddleTap = FMath::Max(0.0f, FMath::Sin(TapPhase - 1.50f)) * 4.2f * SmoothedAnxious;
+	const float IndexTap = FMath::Max(0.0f, FMath::Sin(TapPhase - 2.25f)) * 3.8f * SmoothedAnxious;
+
+	// 4. Toque Reflexivo de Dúvida / Pensamento (Dedo indicador/polegar tateia a calça)
+	const float ThinkCycle = FMath::Sin(LifeTime * 7.5f);
+	const float ThinkTap = (ThinkCycle > 0.25f ? ThinkCycle * 3.2f : 0.0f) * SmoothedThinking;
+	const float ThinkThumb = (FMath::Sin(LifeTime * 5.0f) > 0.3f ? 2.5f : 0.0f) * SmoothedThinking;
+
+	// 5. Abertura de dedos e elevação do punho (Dúvida "Ué..." e Sobressalto "Opa, calma aí!")
+	const float OpenHand = -4.0f * SmoothedConfused - 7.5f * SmoothedDefensive;
+	const float WristLift = 2.8f * SmoothedConfused + 5.5f * SmoothedDefensive;
+
+	// 6. Gesticulação leve acompanhando a fala e Alívio
+	const float SpeechHandMod = 1.2f * SpeechNorm * FMath::Sin(LifeTime * 3.5f);
+	const float ReliefRelief = -1.5f * SmoothedRelieved;
+
+	// Combinação dos ângulos de curvatura para a mão esquerda
+	const float TotalIndexL = BreathHandRelief + IdleIndex + AnxiousGrip + IndexTap + ThinkTap + OpenHand + SpeechHandMod + ReliefRelief;
+	const float TotalMiddleL = BreathHandRelief + IdleMiddle + AnxiousGrip + MiddleTap + OpenHand + (SpeechHandMod * 0.8f) + ReliefRelief;
+	const float TotalRingL = BreathHandRelief + IdleRing + AnxiousGrip + RingTap + OpenHand + (SpeechHandMod * 0.6f) + ReliefRelief;
+	const float TotalPinkyL = BreathHandRelief + IdlePinky + AnxiousGrip + PinkyTap + OpenHand + (SpeechHandMod * 0.4f) + ReliefRelief;
+	const float TotalThumbL = (BreathHandRelief * 0.6f) + IdleThumb + (AnxiousGrip * 0.6f) + ThinkThumb + (OpenHand * 0.5f);
+
+	CurlFingerL(Index1L, Index2L, Index3L, TotalIndexL);
+	CurlFingerL(Middle1L, Middle2L, Middle3L, TotalMiddleL);
+	CurlFingerL(Ring1L, Ring2L, Ring3L, TotalRingL);
+	CurlFingerL(Pinky1L, Pinky2L, Pinky3L, TotalPinkyL);
+	RotateBoneLocal(Thumb1L, CurlAxisL, TotalThumbL * 0.5f);
+	RotateBoneLocal(Thumb2L, CurlAxisL, TotalThumbL * 0.5f);
+
+	// Punho esquerdo: elevação em dúvida/defensivo ou leve apoio em ansiedade
+	const float WristAngleL = -WristLift + (AnxiousGrip * 0.25f) + (SpeechHandMod * 0.5f);
+	RotateBoneLocal(HandL, CurlAxisL, WristAngleL);
+
+	// Mão direita (apoiada na braçadeira de coleta):
+	// Sutil respiração e leve contração isométrica ao antecipar punção/ansiedade/dor
+	const float RightHandTension = (BreathHandRelief * 0.5f) + (3.0f * SmoothedAnxious) + (6.0f * ForcedPain);
+	CurlFingerR(Index1R, Index2R, RightHandTension);
+	CurlFingerR(Middle1R, Middle2R, RightHandTension * 0.95f);
+	CurlFingerR(Ring1R, Ring2R, RightHandTension * 0.85f);
+	CurlFingerR(Pinky1R, Pinky2R, RightHandTension * 0.70f);
+	RotateBoneLocal(Thumb1R, CurlAxisR, RightHandTension * 0.5f);
 }

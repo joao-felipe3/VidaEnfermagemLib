@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "PatientLookAtComponent.h"
 #include "PatientAnimInstance.generated.h"
 
 class UAnimSequenceBase;
@@ -93,6 +94,19 @@ private:
 	FVector2D Saccade = FVector2D::ZeroVector;
 	float NextSaccade = 0.0f;
 	FRandomStream Random{ 1978 };
+
+	// Tom emocional e reações clínicas ativas
+	EPatientEmotionTone CurrentEmotionTone = EPatientEmotionTone::Neutral;
+	float ForcedHesitation = 0.0f;
+	float ForcedConcern = 0.0f;
+	float ForcedPain = 0.0f;
+
+	// Estados emocionais suavizados para linguagem corporal, tronco e dedos
+	float SmoothedAnxious = 0.0f;
+	float SmoothedThinking = 0.0f;
+	float SmoothedConfused = 0.0f;
+	float SmoothedDefensive = 0.0f;
+	float SmoothedRelieved = 0.0f;
 };
 
 UCLASS(Transient, NotBlueprintable)
@@ -210,6 +224,19 @@ public:
 
 	UPROPERTY(Transient)
 	float EmotionHeadPitch = 0.0f;
+
+	// Tom emocional e reações clínicas sincronizadas pelo PatientLookAtComponent
+	UPROPERTY(Transient)
+	EPatientEmotionTone CurrentEmotionTone = EPatientEmotionTone::Neutral;
+
+	UPROPERTY(Transient)
+	float ForcedHesitation = 0.0f;
+
+	UPROPERTY(Transient)
+	float ForcedConcern = 0.0f;
+
+	UPROPERTY(Transient)
+	float ForcedPain = 0.0f;
 
 	// Rotação calculada dos olhos (graus) para direcionar os morph targets no UPatientLookAtComponent
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "LookAt")
