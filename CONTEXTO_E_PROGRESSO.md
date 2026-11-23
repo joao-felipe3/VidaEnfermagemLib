@@ -31,7 +31,7 @@ No início do ciclo de trabalho atual, após estudo do material e do TCC desenvo
 ### ⚠️ 3.1. Otimização de Performance e Estabilidade (meta: ≥72 FPS)
 * Otimização das malhas, nós e lógicas do paciente e do cenário.
 * Meta de **≥72 FPS** (RNF01) no Meta Quest 3. Ainda **não validada no dispositivo**: o teste do grupo em 16/11 relatou lag. O valor de 90 FPS citado anteriormente não tem medição associada.
-* Configuração de render do Quest 3 ajustada para `MobileContentScaleFactor=1.0` (antes 1.1) e empacotamento em `PPBC_Test`, para medir com build representativo.
+* Configuração de render do Quest 3 ajustada para `MobileContentScaleFactor=1.0` (antes 1.1) e empacotamento em `PPBC_Shipping` (a engine do Launcher não suporta Test para projetos C++), para medir o FPS real no dispositivo.
 
 ### ✅ 3.2. Recuperação Completa do Paciente (Remy)
 * Limpeza e substituição dos nós legados dependentes de hardware antigo (Leap Motion).
