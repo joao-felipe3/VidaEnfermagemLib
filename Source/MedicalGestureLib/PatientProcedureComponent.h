@@ -1,0 +1,316 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "PatientProcedureComponent.generated.h"
+
+// ============================================================================
+// ENUMS CLÍNICOS SEGUNDO PROTOCOLO EERP-USP (REQUISITOS VIDA ENFERMAGEM)
+// ============================================================================
+
+/** Estado da vestimenta do paciente (Etapa 9: Expor o braço) */
+UENUM(BlueprintType)
+enum class EPatientClothingState : uint8
+{
+	DefaultHoodie UMETA(DisplayName = "Casaco Normal (Mangas compridas)"),
+	SleeveRolledUp UMETA(DisplayName = "Manga Direita Arregaçada (Fossa cubital exposta)"),
+	TopsHidden UMETA(DisplayName = "Casaco Removido / Camiseta de manga curta")
+};
+
+/** Estado do torniquete / garrote (Etapas 10 e 13: Garroteamento pré-exame) */
+UENUM(BlueprintType)
+enum class ETourniquetState : uint8
+{
+	None UMETA(DisplayName = "Sem garrote"),
+	AppliedLoosely UMETA(DisplayName = "Posicionado sob o braço"),
+	Tightened UMETA(DisplayName = "Apertado (Pontas para cima, garroteado)"),
+	Released UMETA(DisplayName = "Desarmado / Removido")
+};
+
+/** Veias da fossa cubital para inspeção e seleção (Etapas 11 e 12 - RF04) */
+UENUM(BlueprintType)
+enum class EVeinType : uint8
+{
+	MedianaCubital UMETA(DisplayName = "Veia Mediana Cubital (1ª Escolha - Mais fixa e calibrosa)"),
+	Cefalica UMETA(DisplayName = "Veia Cefálica (2ª Escolha - Lateral, boa visibilidade)"),
+	Basilica UMETA(DisplayName = "Veia Basílica (3ª Escolha - Medial, próxima a artéria/nervo)")
+};
+
+/** Materiais clínicos requeridos na bandeja (Etapa 16) */
+UENUM(BlueprintType)
+enum class EClinicalMaterialItem : uint8
+{
+	Tourniquet UMETA(DisplayName = "Garrote de borracha"),
+	NeedleWithHolder UMETA(DisplayName = "Agulha a vácuo conectada ao adaptador"),
+	CollectionTubes UMETA(DisplayName = "Tubos de coleta a vácuo"),
+	AlcoholWipes70 UMETA(DisplayName = "Algodão com álcool 70%"),
+	DryCotton UMETA(DisplayName = "Algodão seco"),
+	AdhesiveBandage UMETA(DisplayName = "Curativo adesivo"),
+	ProcedureGloves UMETA(DisplayName = "Luvas de procedimento (EPI)")
+};
+
+/** Criticidade das etapas segundo o referencial da EERP-USP */
+UENUM(BlueprintType)
+enum class EClinicalStepCriticality : uint8
+{
+	C UMETA(DisplayName = "Crítica (C)"),
+	MC UMETA(DisplayName = "Muito Crítica (MC)"),
+	EC UMETA(DisplayName = "Extremamente Crítica (EC)")
+};
+
+// ============================================================================
+// STRUCTS DE DADOS CLÍNICOS
+// ============================================================================
+
+USTRUCT(BlueprintType)
+struct FVeinInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vein")
+	EVeinType Type = EVeinType::MedianaCubital;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vein")
+	FString Name = TEXT("Veia Mediana Cubital");
+
+	/** Calibre em milímetros (~3.5 mm) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vein")
+	float CaliberMM = 3.5f;
+
+	/** Elasticidade/Turgência ao toque (0.0 a 1.0) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vein")
+	float Elasticity = 0.90f;
+
+	/** Profundidade em milímetros */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vein")
+	float DepthMM = 1.5f;
+
+	/** Se é a escolha padrão recomendada pelo protocolo da EERP-USP */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vein")
+	bool bIsOptimal = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vein")
+	FString ClinicalFeedback = TEXT("Excelente escolha: veia calibrosa, bem ancorada pelo tecido conjuntivo e com menor inervação dolorosa.");
+};
+
+USTRUCT(BlueprintType)
+struct FClinicalErrorRecord
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Evaluation")
+	int32 StepNumber = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Evaluation")
+	EClinicalStepCriticality Criticality = EClinicalStepCriticality::C;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Evaluation")
+	FString Description;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Evaluation")
+	FString ClinicalJustification;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Evaluation")
+	float Timestamp = 0.0f;
+};
+
+// ============================================================================
+// DELEGATES DE EVENTOS DO PROCEDIMENTO
+// ============================================================================
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnArmPositionChanged, bool, bInCollectionPose);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnArmExposedChanged, bool, bIsExposed);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnTourniquetChanged, ETourniquetState, NewState, float, DurationSeconds);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTourniquetOvertimeWarning, float, DurationSeconds);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnVeinPalpated, EVeinType, Vein, float, Turgor);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnVeinSelected, EVeinType, Vein, bool, bIsOptimal, const FString&, Feedback);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnTrayMaterialUpdated, EClinicalMaterialItem, Item, bool, bTrayIsComplete);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnClinicalErrorLogged, const FClinicalErrorRecord&, Error);
+
+// ============================================================================
+// COMPONENTE PRINCIPAL DO PROCEDIMENTO CLÍNICO
+// ============================================================================
+
+UCLASS(ClassGroup = (Medical), meta = (BlueprintSpawnableComponent))
+class MEDICALGESTURELIB_API UPatientProcedureComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UPatientProcedureComponent();
+
+	virtual void BeginPlay() override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	// ========================================================================
+	// ETAPA 8: POSICIONAMENTO DO BRAÇO DO PACIENTE (C)
+	// ========================================================================
+
+	/** Se o braço do paciente está estendido e apoiado na calha de coleta */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Arm")
+	bool bArmInCollectionPose = false;
+
+	/** Velocidade de interpolação da pose do braço */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Arm")
+	float ArmInterpSpeed = 2.0f;
+
+	/** Rotação do ombro/braço direito na postura de punção (fossa cubital exposta) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Arm")
+	FRotator CollectionRightArmOffset = FRotator(0.0f, -8.0f, 0.0f);
+
+	/** Rotação do antebraço direito com supinação (palma voltada para cima) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Arm")
+	FRotator CollectionRightForeArmOffset = FRotator(8.0f, 0.0f, 42.0f);
+
+	/** Rotação da mão direita relaxada sobre a calha */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Arm")
+	FRotator CollectionRightHandOffset = FRotator(4.0f, 0.0f, 25.0f);
+
+	/** Transiciona o braço do Emanuel para a postura de coleta com o antebraço supinado */
+	UFUNCTION(BlueprintCallable, Category = "Procedure|Arm")
+	void SetArmInCollectionPose(bool bInCollection);
+
+	// ========================================================================
+	// ETAPA 9: EXPOSIÇÃO DO BRAÇO DO PACIENTE (C)
+	// ========================================================================
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Clothing")
+	EPatientClothingState ClothingState = EPatientClothingState::DefaultHoodie;
+
+	/** Altera o estado da vestimenta (ex.: arregaçar manga ou remover casaco) */
+	UFUNCTION(BlueprintCallable, Category = "Procedure|Clothing")
+	void SetClothingState(EPatientClothingState NewState);
+
+	/** Atalho para expor ou cobrir o braço direito */
+	UFUNCTION(BlueprintCallable, Category = "Procedure|Clothing")
+	void ExposeRightArm(bool bExpose = true);
+
+	UFUNCTION(BlueprintPure, Category = "Procedure|Clothing")
+	bool IsRightArmExposed() const { return ClothingState != EPatientClothingState::DefaultHoodie; }
+
+	// ========================================================================
+	// ETAPAS 10 & 13: GARROTEAMENTO PRÉ-EXAME (EC)
+	// ========================================================================
+
+	UPROPERTY(BlueprintReadOnly, Category = "Procedure|Tourniquet")
+	ETourniquetState TourniquetState = ETourniquetState::None;
+
+	/** Tempo que o garrote permaneceu apertado (segundos) */
+	UPROPERTY(BlueprintReadOnly, Category = "Procedure|Tourniquet")
+	float TourniquetTightDuration = 0.0f;
+
+	/** Limite seguro de garroteamento segundo a EERP-USP (padrão: 60s) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Tourniquet")
+	float MaxSafeTourniquetDuration = 60.0f;
+
+	/** Aplica e aperta o torniquete no braço */
+	UFUNCTION(BlueprintCallable, Category = "Procedure|Tourniquet")
+	void ApplyTourniquet(bool bTighten = true);
+
+	/** Desarma/remove o torniquete */
+	UFUNCTION(BlueprintCallable, Category = "Procedure|Tourniquet")
+	void ReleaseTourniquet();
+
+	// ========================================================================
+	// ETAPAS 11 & 12: REDE VENOSA E PALPAÇÃO (RF04 - EC/MC)
+	// ========================================================================
+
+	/** Banco de dados anatômico das veias da fossa cubital */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Veins")
+	TMap<EVeinType, FVeinInfo> Veins;
+
+	/** Veia atualmente selecionada pelo estudante para a punção */
+	UPROPERTY(BlueprintReadOnly, Category = "Procedure|Veins")
+	EVeinType SelectedVein = EVeinType::MedianaCubital;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Procedure|Veins")
+	bool bVeinSelected = false;
+
+	/** Nível de turgência/engurgitamento da rede venosa (aumenta com o garrote) */
+	UPROPERTY(BlueprintReadOnly, Category = "Procedure|Veins")
+	float CurrentVeinTurgor = 0.40f;
+
+	/** Chamado quando a mão do estudante palpa a fossa cubital */
+	UFUNCTION(BlueprintCallable, Category = "Procedure|Veins")
+	void PalpateVein(EVeinType Vein, float TouchPressure = 0.5f);
+
+	/** Seleciona a veia para a punção venosa */
+	UFUNCTION(BlueprintCallable, Category = "Procedure|Veins")
+	void SelectVein(EVeinType Vein);
+
+	// ========================================================================
+	// ETAPA 16: REUNIÃO DE MATERIAIS NA BANDEJA (MC)
+	// ========================================================================
+
+	UPROPERTY(BlueprintReadOnly, Category = "Procedure|Tray")
+	TSet<EClinicalMaterialItem> GatheredItems;
+
+	UFUNCTION(BlueprintCallable, Category = "Procedure|Tray")
+	void AddMaterialToTray(EClinicalMaterialItem Item);
+
+	UFUNCTION(BlueprintPure, Category = "Procedure|Tray")
+	bool IsTrayComplete() const;
+
+	UFUNCTION(BlueprintPure, Category = "Procedure|Tray")
+	TArray<EClinicalMaterialItem> GetMissingItems() const;
+
+	// ========================================================================
+	// AVALIAÇÃO CLÍNICA E LOG DE CRITICIDADE (RF08, RF09, RF10)
+	// ========================================================================
+
+	UPROPERTY(BlueprintReadOnly, Category = "Procedure|Evaluation")
+	TArray<FClinicalErrorRecord> ClinicalErrors;
+
+	UFUNCTION(BlueprintCallable, Category = "Procedure|Evaluation")
+	void LogClinicalError(int32 StepNumber, EClinicalStepCriticality Criticality, const FString& Description, const FString& Justification);
+
+	UFUNCTION(BlueprintPure, Category = "Procedure|Evaluation")
+	int32 GetCriticalErrorCount(EClinicalStepCriticality Criticality) const;
+
+	UFUNCTION(BlueprintPure, Category = "Procedure|Evaluation")
+	float CalculateClinicalScore() const;
+
+	// ========================================================================
+	// EVENT DISPATCHERS
+	// ========================================================================
+
+	UPROPERTY(BlueprintAssignable, Category = "Procedure|Events")
+	FOnArmPositionChanged OnArmPositionChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Procedure|Events")
+	FOnArmExposedChanged OnArmExposedChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Procedure|Events")
+	FOnTourniquetChanged OnTourniquetChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Procedure|Events")
+	FOnTourniquetOvertimeWarning OnTourniquetOvertimeWarning;
+
+	UPROPERTY(BlueprintAssignable, Category = "Procedure|Events")
+	FOnVeinPalpated OnVeinPalpated;
+
+	UPROPERTY(BlueprintAssignable, Category = "Procedure|Events")
+	FOnVeinSelected OnVeinSelected;
+
+	UPROPERTY(BlueprintAssignable, Category = "Procedure|Events")
+	FOnTrayMaterialUpdated OnTrayMaterialUpdated;
+
+	UPROPERTY(BlueprintAssignable, Category = "Procedure|Events")
+	FOnClinicalErrorLogged OnClinicalErrorLogged;
+
+private:
+	void InitializeVeinData();
+	void UpdateArmOffsets(float DeltaTime);
+	void ApplyClothingVisuals();
+
+	TWeakObjectPtr<class UPatientLookAtComponent> LookAtComponent;
+	TWeakObjectPtr<USkeletalMeshComponent> TopsMesh;
+	TWeakObjectPtr<USkeletalMeshComponent> BodyMesh;
+
+	// Armazenamento da pose relaxada original para interpolação reversa
+	FRotator RestingRightArmOffset = FRotator::ZeroRotator;
+	FRotator RestingRightForeArmOffset = FRotator::ZeroRotator;
+	FRotator RestingRightHandOffset = FRotator::ZeroRotator;
+
+	bool bWarnedTourniquetOvertime = false;
+};

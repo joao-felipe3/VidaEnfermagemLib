@@ -1,6 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 #include "PatientLookAtComponent.h"
+#include "PatientProcedureComponent.h"
 
 #include "Animation/AnimSequenceBase.h"
 #include "Camera/CameraComponent.h"
@@ -214,6 +215,18 @@ void UPatientLookAtComponent::EnsureInitialized() {
         ArmOverlayPose = LoadObject<UAnimSequenceBase>(
             nullptr,
             TEXT("/Game/MetaHumans/Emanuel/Sitted_Ajustado.Sitted_Ajustado"));
+      }
+
+      // Garante que o componente de procedimento clínico exista no paciente
+      if (Owner && !Owner->FindComponentByClass<UPatientProcedureComponent>()) {
+        UPatientProcedureComponent *ProcComp = NewObject<UPatientProcedureComponent>(
+            Owner, TEXT("PatientProcedureComponent"));
+        if (ProcComp) {
+          ProcComp->RegisterComponent();
+          Owner->AddInstanceComponent(ProcComp);
+          UE_LOG(LogTemp, Log, TEXT("PatientLookAt: UPatientProcedureComponent registrado com sucesso em '%s'"),
+                 *Owner->GetName());
+        }
       }
 
       // Se nenhum offset foi personalizado no Blueprint/Details, aplica calibração padrão confortável
