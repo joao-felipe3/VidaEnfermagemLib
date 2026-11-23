@@ -219,12 +219,12 @@ void UPatientLookAtComponent::EnsureInitialized() {
       // Se nenhum offset foi personalizado no Blueprint/Details, aplica calibração padrão confortável
       if (RightArmOffset.IsZero() && RightForeArmOffset.IsZero()) {
         RightArmOffset = FRotator(0.0f, -6.0f, 4.0f);
-        RightForeArmOffset = FRotator(16.0f, 6.0f, 0.0f);
-        RightHandOffset = FRotator(12.0f, 0.0f, 0.0f);
+        RightForeArmOffset = FRotator(4.0f, 0.0f, 0.0f);
+        RightHandOffset = FRotator(2.0f, 0.0f, 0.0f);
       }
       if (LeftArmOffset.IsZero() && LeftForeArmOffset.IsZero()) {
-        LeftArmOffset = FRotator(22.0f, 4.0f, -6.0f);
-        LeftForeArmOffset = FRotator(-12.0f, 6.0f, 0.0f);
+        LeftArmOffset = FRotator(0.0f, -4.0f, 18.0f);
+        LeftForeArmOffset = FRotator(2.0f, 0.0f, 0.0f);
       }
       if (BodyOffset.IsZero()) {
         BodyOffset = FVector(0.0f, 4.5f, 0.0f);

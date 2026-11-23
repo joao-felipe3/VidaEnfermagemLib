@@ -158,21 +158,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
 	FRotator RightArmOffset = FRotator(0.0f, -6.0f, 4.0f);
 
-	// Offset procedural do antebraço direito (Pitch > 0 eleva a mão e flexiona o cotovelo para tirar a mão do vão da cadeira)
+	// Offset procedural do antebraço direito (Pitch > 0 eleva a mão suavemente para repousar no apoio)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightForeArmOffset = FRotator(16.0f, 6.0f, 0.0f);
+	FRotator RightForeArmOffset = FRotator(4.0f, 0.0f, 0.0f);
 
-	// Offset procedural da mão direita para elevar o punho confortavelmente sobre o apoio/coxa
+	// Offset procedural da mão direita para repousar confortavelmente sobre o apoio/calha
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightHandOffset = FRotator(12.0f, 0.0f, 0.0f);
+	FRotator RightHandOffset = FRotator(2.0f, 0.0f, 0.0f);
 
-	// Offset procedural do braço esquerdo para fechar cotovelo e relaxar o braço (Pitch > 0 fecha asa de frango aproximando do tronco)
+	// Offset procedural do braço esquerdo (Roll > 0 fecha cotovelo para junto do tronco; Pitch ~0 repousa sobre a coxa)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator LeftArmOffset = FRotator(22.0f, 4.0f, -6.0f);
+	FRotator LeftArmOffset = FRotator(0.0f, -4.0f, 18.0f);
 
-	// Offset procedural do antebraço esquerdo para alinhar com a perna/coxa esquerda
+	// Offset procedural do antebraço esquerdo para manter a mão apoiada na coxa esquerda
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator LeftForeArmOffset = FRotator(-12.0f, 6.0f, 0.0f);
+	FRotator LeftForeArmOffset = FRotator(2.0f, 0.0f, 0.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
 	FRotator LeftHandOffset = FRotator::ZeroRotator;
