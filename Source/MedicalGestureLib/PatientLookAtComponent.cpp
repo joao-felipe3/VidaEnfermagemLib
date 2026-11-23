@@ -218,12 +218,16 @@ void UPatientLookAtComponent::EnsureInitialized() {
 
       // Se nenhum offset foi personalizado no Blueprint/Details, aplica calibração padrão confortável
       if (RightArmOffset.IsZero() && RightForeArmOffset.IsZero()) {
-        RightArmOffset = FRotator(0.0f, -8.0f, 4.0f);
-        RightForeArmOffset = FRotator(0.0f, -5.0f, 0.0f);
+        RightArmOffset = FRotator(0.0f, -6.0f, 4.0f);
+        RightForeArmOffset = FRotator(16.0f, 6.0f, 0.0f);
+        RightHandOffset = FRotator(12.0f, 0.0f, 0.0f);
       }
       if (LeftArmOffset.IsZero() && LeftForeArmOffset.IsZero()) {
-        LeftArmOffset = FRotator(0.0f, 8.0f, -4.0f);
-        LeftForeArmOffset = FRotator(0.0f, 4.0f, 0.0f);
+        LeftArmOffset = FRotator(22.0f, 4.0f, -6.0f);
+        LeftForeArmOffset = FRotator(-12.0f, 6.0f, 0.0f);
+      }
+      if (BodyOffset.IsZero()) {
+        BodyOffset = FVector(0.0f, 4.5f, 0.0f);
       }
 
       MeshComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
@@ -244,10 +248,13 @@ void UPatientLookAtComponent::EnsureInitialized() {
         Instance->MaxEyeYaw = MaxEyeYaw;
         Instance->MaxEyePitch = MaxEyePitch;
         Instance->HeadSpeed = HeadSpeed;
+        Instance->BodyOffset = BodyOffset;
         Instance->RightArmOffset = RightArmOffset;
         Instance->RightForeArmOffset = RightForeArmOffset;
+        Instance->RightHandOffset = RightHandOffset;
         Instance->LeftArmOffset = LeftArmOffset;
         Instance->LeftForeArmOffset = LeftForeArmOffset;
+        Instance->LeftHandOffset = LeftHandOffset;
         Instance->TorsoPitchOffset = TorsoPitchOffset;
         AnimInstance = Instance;
 
@@ -1327,10 +1334,13 @@ void UPatientLookAtComponent::TickComponent(
 
   // Sincroniza sobreposição de braço, limites e offsets em tempo real
   Instance->ArmOverlayPose = ArmOverlayPose;
+  Instance->BodyOffset = BodyOffset;
   Instance->RightArmOffset = RightArmOffset;
   Instance->RightForeArmOffset = RightForeArmOffset;
+  Instance->RightHandOffset = RightHandOffset;
   Instance->LeftArmOffset = LeftArmOffset;
   Instance->LeftForeArmOffset = LeftForeArmOffset;
+  Instance->LeftHandOffset = LeftHandOffset;
   Instance->TorsoPitchOffset = TorsoPitchOffset;
   Instance->MaxHeadYaw = MaxHeadYaw;
   Instance->MaxHeadPitch = MaxHeadPitch;

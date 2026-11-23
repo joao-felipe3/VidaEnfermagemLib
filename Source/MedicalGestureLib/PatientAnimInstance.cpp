@@ -52,10 +52,13 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	MaxEyeYaw = Instance->MaxEyeYaw;
 	MaxEyePitch = Instance->MaxEyePitch;
 	HeadSpeed = Instance->HeadSpeed;
+	BodyOffset = Instance->BodyOffset;
 	RightArmOffset = Instance->RightArmOffset;
 	RightForeArmOffset = Instance->RightForeArmOffset;
+	RightHandOffset = Instance->RightHandOffset;
 	LeftArmOffset = Instance->LeftArmOffset;
 	LeftForeArmOffset = Instance->LeftForeArmOffset;
+	LeftHandOffset = Instance->LeftHandOffset;
 	TorsoPitchOffset = Instance->TorsoPitchOffset;
 
 	// Transfere as curvas faciais para a avaliação do pose
@@ -880,6 +883,7 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 		return FCompactPoseBoneIndex(INDEX_NONE);
 	};
 
+	const FCompactPoseBoneIndex Pelvis = FindBone({ TEXT("pelvis"), TEXT("Pelvis") });
 	const FCompactPoseBoneIndex Spine1 = FindBone({ TEXT("Spine1"), TEXT("spine_02"), TEXT("spine_01") });
 	const FCompactPoseBoneIndex Spine2 = FindBone({ TEXT("Spine2"), TEXT("spine_04"), TEXT("spine_03") });
 	const FCompactPoseBoneIndex Neck1 = FindBone({ TEXT("neck_01"), TEXT("Neck") });
@@ -895,6 +899,12 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 		return;
 	}
 	const bool bHasEyes = LeftEye != INDEX_NONE && RightEye != INDEX_NONE;
+
+	// Offset procedural do corpo inteiro (translação da pelve; Y > 0 move para a esquerda do observador / centro da cadeira)
+	if (Pelvis != INDEX_NONE && !BodyOffset.IsZero())
+	{
+		Output.Pose[Pelvis].AddToTranslation(BodyOffset);
+	}
 
 	FCSPose<FCompactPose> CSPose;
 	CSPose.InitPose(Output.Pose);
@@ -1103,9 +1113,10 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 		}
 	}
 
-	// Ajuste procedural de postura do braço direito para evitar colisão com a cadeira de coleta
+	// Ajuste procedural de postura do braço direito para evitar colisão com a cadeira de coleta e apoiar confortavelmente
 	const FCompactPoseBoneIndex RightUpperArm = FindBone({ TEXT("RightArm"), TEXT("upperarm_r") });
 	const FCompactPoseBoneIndex RightLowerArm = FindBone({ TEXT("RightForeArm"), TEXT("lowerarm_r") });
+	const FCompactPoseBoneIndex RightHandBone = FindBone({ TEXT("RightHand"), TEXT("hand_r") });
 
 	if (RightUpperArm != INDEX_NONE && !RightArmOffset.IsZero())
 	{
@@ -1119,10 +1130,17 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 		const FQuat OffsetQuat = RightForeArmOffset.Quaternion();
 		ForeArmLocal.SetRotation((ForeArmLocal.GetRotation() * OffsetQuat).GetNormalized());
 	}
+	if (RightHandBone != INDEX_NONE && !RightHandOffset.IsZero())
+	{
+		FTransform& HandLocal = Output.Pose[RightHandBone];
+		const FQuat OffsetQuat = RightHandOffset.Quaternion();
+		HandLocal.SetRotation((HandLocal.GetRotation() * OffsetQuat).GetNormalized());
+	}
 
-	// Ajuste procedural de postura do braço esquerdo para fechar cotovelo ou alinhar com a perna/cadeira
+	// Ajuste procedural de postura do braço esquerdo para fechar cotovelo e alinhar com a perna/cadeira
 	const FCompactPoseBoneIndex LeftUpperArm = FindBone({ TEXT("LeftArm"), TEXT("upperarm_l") });
 	const FCompactPoseBoneIndex LeftLowerArm = FindBone({ TEXT("LeftForeArm"), TEXT("lowerarm_l") });
+	const FCompactPoseBoneIndex LeftHandBone = FindBone({ TEXT("LeftHand"), TEXT("hand_l") });
 
 	if (LeftUpperArm != INDEX_NONE && !LeftArmOffset.IsZero())
 	{
@@ -1135,6 +1153,12 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 		FTransform& ForeArmLocal = Output.Pose[LeftLowerArm];
 		const FQuat OffsetQuat = LeftForeArmOffset.Quaternion();
 		ForeArmLocal.SetRotation((ForeArmLocal.GetRotation() * OffsetQuat).GetNormalized());
+	}
+	if (LeftHandBone != INDEX_NONE && !LeftHandOffset.IsZero())
+	{
+		FTransform& HandLocal = Output.Pose[LeftHandBone];
+		const FQuat OffsetQuat = LeftHandOffset.Quaternion();
+		HandLocal.SetRotation((HandLocal.GetRotation() * OffsetQuat).GetNormalized());
 	}
 
 	// =========================================================================

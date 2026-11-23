@@ -45,10 +45,13 @@ private:
 	float MaxEyeYaw = 25.0f;
 	float MaxEyePitch = 25.0f;
 	float HeadSpeed = 3.5f;
+	FVector BodyOffset = FVector::ZeroVector;
 	FRotator RightArmOffset = FRotator::ZeroRotator;
 	FRotator RightForeArmOffset = FRotator::ZeroRotator;
+	FRotator RightHandOffset = FRotator::ZeroRotator;
 	FRotator LeftArmOffset = FRotator::ZeroRotator;
 	FRotator LeftForeArmOffset = FRotator::ZeroRotator;
+	FRotator LeftHandOffset = FRotator::ZeroRotator;
 	float TorsoPitchOffset = 0.0f;
 
 	// Curvas faciais transferidas para FPoseContext na avaliação
@@ -147,19 +150,32 @@ public:
 	float MaxEyePitch = 25.0f;
 	float HeadSpeed = 3.5f;
 
+	// Offset procedural de translação de todo o corpo (cm; no espaço do personagem, Y > 0 move para a esquerda da tela / centro da cadeira)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FVector BodyOffset = FVector(0.0f, 4.5f, 0.0f);
+
 	// Offset procedural do braço direito para evitar colisão com a calha da cadeira de coleta
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightArmOffset = FRotator(0.0f, -8.0f, 4.0f);
+	FRotator RightArmOffset = FRotator(0.0f, -6.0f, 4.0f);
+
+	// Offset procedural do antebraço direito (Pitch > 0 eleva a mão e flexiona o cotovelo para tirar a mão do vão da cadeira)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator RightForeArmOffset = FRotator(16.0f, 6.0f, 0.0f);
+
+	// Offset procedural da mão direita para elevar o punho confortavelmente sobre o apoio/coxa
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator RightHandOffset = FRotator(12.0f, 0.0f, 0.0f);
+
+	// Offset procedural do braço esquerdo para fechar cotovelo e relaxar o braço (Pitch > 0 fecha asa de frango aproximando do tronco)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator LeftArmOffset = FRotator(22.0f, 4.0f, -6.0f);
+
+	// Offset procedural do antebraço esquerdo para alinhar com a perna/coxa esquerda
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator LeftForeArmOffset = FRotator(-12.0f, 6.0f, 0.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightForeArmOffset = FRotator(0.0f, -5.0f, 0.0f);
-
-	// Offset procedural do braço esquerdo para fechar cotovelo e relaxar o braço
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator LeftArmOffset = FRotator(0.0f, 8.0f, -4.0f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator LeftForeArmOffset = FRotator(0.0f, 4.0f, 0.0f);
+	FRotator LeftHandOffset = FRotator::ZeroRotator;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
 	float TorsoPitchOffset = 0.0f;
