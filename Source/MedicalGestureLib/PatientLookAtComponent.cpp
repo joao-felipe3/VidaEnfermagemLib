@@ -216,6 +216,16 @@ void UPatientLookAtComponent::EnsureInitialized() {
             TEXT("/Game/MetaHumans/Emanuel/Sitted_Ajustado.Sitted_Ajustado"));
       }
 
+      // Se nenhum offset foi personalizado no Blueprint/Details, aplica calibração padrão confortável
+      if (RightArmOffset.IsZero() && RightForeArmOffset.IsZero()) {
+        RightArmOffset = FRotator(0.0f, -8.0f, 4.0f);
+        RightForeArmOffset = FRotator(0.0f, -5.0f, 0.0f);
+      }
+      if (LeftArmOffset.IsZero() && LeftForeArmOffset.IsZero()) {
+        LeftArmOffset = FRotator(0.0f, 8.0f, -4.0f);
+        LeftForeArmOffset = FRotator(0.0f, 4.0f, 0.0f);
+      }
+
       MeshComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
       MeshComponent->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
       UPatientAnimInstance *Instance =

@@ -147,18 +147,19 @@ public:
 	float MaxEyePitch = 25.0f;
 	float HeadSpeed = 3.5f;
 
-	// Offset procedural do braço direito para evitar colisão com a cadeira de coleta (Zero por padrão para manter a animação Sitted original)
+	// Offset procedural do braço direito para evitar colisão com a calha da cadeira de coleta
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightArmOffset = FRotator::ZeroRotator;
+	FRotator RightArmOffset = FRotator(0.0f, -8.0f, 4.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator RightForeArmOffset = FRotator::ZeroRotator;
+	FRotator RightForeArmOffset = FRotator(0.0f, -5.0f, 0.0f);
+
+	// Offset procedural do braço esquerdo para fechar cotovelo e relaxar o braço
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator LeftArmOffset = FRotator(0.0f, 8.0f, -4.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator LeftArmOffset = FRotator::ZeroRotator;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
-	FRotator LeftForeArmOffset = FRotator::ZeroRotator;
+	FRotator LeftForeArmOffset = FRotator(0.0f, 4.0f, 0.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
 	float TorsoPitchOffset = 0.0f;
