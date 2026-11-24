@@ -350,8 +350,8 @@ AProcedureInteractiveTarget::AProcedureInteractiveTarget() {
   TitleText->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
   TitleText->SetWorldSize(8.5f);
   TitleText->SetTextRenderColor(FColor(0, 229, 255)); // Ciano brilhante
-  TitleText->SetText(FText::FromString(TEXT("ETAPA 8 [CRÍTICA]")));
-  TitleText->SetVisibility(false);
+  TitleText->SetText(FText::GetEmpty());
+  TitleText->SetVisibility(false, true);
   TitleText->SetHiddenInGame(true);
 
   DescriptionText =
@@ -361,9 +361,8 @@ AProcedureInteractiveTarget::AProcedureInteractiveTarget() {
   DescriptionText->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
   DescriptionText->SetWorldSize(6.2f);
   DescriptionText->SetTextRenderColor(FColor::White);
-  DescriptionText->SetText(FText::FromString(
-      TEXT("Toque na bolha para posicionar o braço na calha")));
-  DescriptionText->SetVisibility(false);
+  DescriptionText->SetText(FText::GetEmpty());
+  DescriptionText->SetVisibility(false, true);
   DescriptionText->SetHiddenInGame(true);
 }
 
@@ -373,6 +372,18 @@ void AProcedureInteractiveTarget::BeginPlay() {
   RunningTime = 0.0f;
   ActivationGracePeriod = 1.5f;
   bHasInteracted = false;
+
+  // Garante que nenhum texto flutuante seja renderizado (usuário solicitou apenas a bolha)
+  if (TitleText) {
+    TitleText->SetText(FText::GetEmpty());
+    TitleText->SetVisibility(false, true);
+    TitleText->SetHiddenInGame(true);
+  }
+  if (DescriptionText) {
+    DescriptionText->SetText(FText::GetEmpty());
+    DescriptionText->SetVisibility(false, true);
+    DescriptionText->SetHiddenInGame(true);
+  }
 
   if (OverlapSphere) {
     OverlapSphere->OnComponentBeginOverlap.AddDynamic(
@@ -572,10 +583,10 @@ void AProcedureInteractiveTarget::Tick(float DeltaTime) {
     FRotator LookRot = (CamLoc - GetActorLocation()).Rotation();
     LookRot.Pitch = 0.0f;
     LookRot.Roll = 0.0f;
-    if (TitleText) {
+    if (TitleText && TitleText->IsVisible()) {
       TitleText->SetWorldRotation(LookRot);
     }
-    if (DescriptionText) {
+    if (DescriptionText && DescriptionText->IsVisible()) {
       DescriptionText->SetWorldRotation(LookRot);
     }
   }
@@ -657,10 +668,14 @@ void AProcedureInteractiveTarget::SetupTarget(int32 InStepNumber,
   }
 
   if (TitleText) {
-    TitleText->SetText(FText::FromString(StepTitle));
+    TitleText->SetText(FText::GetEmpty());
+    TitleText->SetVisibility(false, true);
+    TitleText->SetHiddenInGame(true);
   }
   if (DescriptionText) {
-    DescriptionText->SetText(FText::FromString(Instruction));
+    DescriptionText->SetText(FText::GetEmpty());
+    DescriptionText->SetVisibility(false, true);
+    DescriptionText->SetHiddenInGame(true);
   }
 }
 

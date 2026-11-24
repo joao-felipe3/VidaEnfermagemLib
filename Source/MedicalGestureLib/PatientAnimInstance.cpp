@@ -92,6 +92,7 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	bIsFaceInstance = Instance->bIsFaceInstance;
 	bIsClothingInstance = Instance->bIsClothingInstance;
 	bRightSleeveRolledUp = Instance->bRightSleeveRolledUp;
+	bRightArmInCollection = Instance->bRightArmInCollection;
 
 	// Quando executando na malha Face ou Vestimenta (MetaHuman), copia a pose e mapa de ossos da malha do corpo (Body)
 	SourceMesh = Instance->SourceMesh;
@@ -264,14 +265,14 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 			}
 
 			// Se for instância de vestimenta (Tops) e a manga direita estiver arregaçada, encolhe os ossos do antebraço e mão
-			// para que o tecido desapareça exatamente acima do cotovelo, revelando o braço do MetaHuman
+			// para que o tecido desapareça exatamente a partir da dobra do cotovelo, revelando o braço do MetaHuman
 			if (bIsClothingInstance && bRightSleeveRolledUp)
 			{
 				static const FName SleeveBonesToHide[] = {
 					TEXT("lowerarm_r"), TEXT("lowerarm_twist_01_r"), TEXT("lowerarm_twist_02_r"),
 					TEXT("lowerarm_correctiveRoot_r"), TEXT("lowerarm_bck_r"), TEXT("lowerarm_fwd_r"),
 					TEXT("lowerarm_in_r"), TEXT("lowerarm_out_r"), TEXT("wrist_inner_r"), TEXT("wrist_outer_r"),
-					TEXT("hand_r"), TEXT("upperarm_twist_02_r")
+					TEXT("hand_r")
 				};
 
 				for (const FName& SleeveBone : SleeveBonesToHide)
@@ -284,6 +285,17 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 						{
 							Output.Pose[CompactIdx].SetScale3D(FVector(0.0001f, 0.0001f, 0.0001f));
 						}
+					}
+				}
+
+				// Alarga e avoluma a extremidade do bíceps (upperarm_twist_02_r) para simular com perfeição a manga dobrada/arregaçada
+				const int32 CuffBoneIdx = PoseBones.GetPoseBoneIndexForBoneName(TEXT("upperarm_twist_02_r"));
+				if (CuffBoneIdx != INDEX_NONE)
+				{
+					const FCompactPoseBoneIndex CuffCompact = PoseBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(CuffBoneIdx));
+					if (CuffCompact != INDEX_NONE)
+					{
+						Output.Pose[CuffCompact].SetScale3D(FVector(1.18f, 1.18f, 1.05f));
 					}
 				}
 			}
@@ -1258,6 +1270,13 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext& Output)
 
 	auto CurlFingerR = [&](FCompactPoseBoneIndex B1, FCompactPoseBoneIndex B2, float InDegrees)
 	{
+		if (bRightArmInCollection)
+		{
+			// Em postura de coleta venosa na calha, a mão direita repousa relaxada e aberta com a palma para cima
+			RotateBoneLocal(B1, CurlAxisR, -1.8f);
+			RotateBoneLocal(B2, CurlAxisR, -1.2f);
+			return;
+		}
 		RotateBoneLocal(B1, CurlAxisR, InDegrees * 0.60f);
 		RotateBoneLocal(B2, CurlAxisR, InDegrees * 0.40f);
 	};

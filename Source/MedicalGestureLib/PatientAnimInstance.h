@@ -78,6 +78,7 @@ private:
 	bool bIsFaceInstance = false;
 	bool bIsClothingInstance = false;
 	bool bRightSleeveRolledUp = false;
+	bool bRightArmInCollection = false;
 
 	// Cópia de pose de ossos do corpo quando executando na malha Face ou Vestimenta (Tops)
 	TWeakObjectPtr<const USkeletalMeshComponent> SourceMesh = nullptr;
@@ -192,6 +193,10 @@ public:
 	// Controla visualmente se a manga direita deve ser encolhida/arregaçada
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clothing")
 	bool bRightSleeveRolledUp = false;
+
+	// Indica se o braço direito está repousado na calha de coleta de sangue (relaxa dedos e supina a mão)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collection")
+	bool bRightArmInCollection = false;
 
 	// Componente de malha fonte (Body) para cópia de pose quando bIsFaceInstance ou bIsClothingInstance = true
 	UPROPERTY(Transient)

@@ -144,12 +144,21 @@ void UPatientProcedureComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	UpdateArmOffsets(DeltaTime);
 	UpdateTourniquetVisual();
 
+	if (BodyMesh.IsValid())
+	{
+		if (UPatientAnimInstance* BodyAnim = Cast<UPatientAnimInstance>(BodyMesh->GetAnimInstance()))
+		{
+			BodyAnim->bRightArmInCollection = bArmInCollectionPose;
+		}
+	}
+
 	if (TopsMesh.IsValid())
 	{
 		if (UPatientAnimInstance* TopsAnim = Cast<UPatientAnimInstance>(TopsMesh->GetAnimInstance()))
 		{
 			TopsAnim->bRightSleeveRolledUp = IsRightArmExposed();
 			TopsAnim->bIsClothingInstance = true;
+			TopsAnim->bRightArmInCollection = bArmInCollectionPose;
 			if (BodyMesh.IsValid())
 			{
 				TopsAnim->SourceMesh = BodyMesh.Get();

@@ -156,15 +156,15 @@ public:
 
 	/** Rotação do ombro/braço direito na postura de punção (estendido e apoiado sobre a calha azul) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Arm")
-	FRotator CollectionRightArmOffset = FRotator(22.0f, -20.0f, 10.0f);
+	FRotator CollectionRightArmOffset = FRotator(18.0f, -10.0f, 6.0f);
 
-	/** Rotação do antebraço direito: cotovelo estendido (-Pitch) e supinado com palma para cima (-Roll) */
+	/** Rotação do antebraço direito: cotovelo estendido ao longo do trilho da calha e supinado com palma para cima (+Roll) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Arm")
-	FRotator CollectionRightForeArmOffset = FRotator(-28.0f, -8.0f, -80.0f);
+	FRotator CollectionRightForeArmOffset = FRotator(-24.0f, 4.0f, 96.0f);
 
 	/** Rotação da mão direita relaxada com palma aberta voltada para cima */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Arm")
-	FRotator CollectionRightHandOffset = FRotator(-12.0f, 6.0f, -15.0f);
+	FRotator CollectionRightHandOffset = FRotator(14.0f, -4.0f, 6.0f);
 
 	/** Transiciona o braço do Emanuel para a postura de coleta com o antebraço supinado */
 	UFUNCTION(BlueprintCallable, Category = "Procedure|Arm")
