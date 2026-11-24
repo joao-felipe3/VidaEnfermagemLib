@@ -15,7 +15,6 @@
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UnrealType.h"
 
-
 // ============================================================================
 // BASE STEP
 // ============================================================================
@@ -352,6 +351,8 @@ AProcedureInteractiveTarget::AProcedureInteractiveTarget() {
   TitleText->SetWorldSize(8.5f);
   TitleText->SetTextRenderColor(FColor(0, 229, 255)); // Ciano brilhante
   TitleText->SetText(FText::FromString(TEXT("ETAPA 8 [CRÍTICA]")));
+  TitleText->SetVisibility(false);
+  TitleText->SetHiddenInGame(true);
 
   DescriptionText =
       CreateDefaultSubobject<UTextRenderComponent>(TEXT("DescriptionText"));
@@ -360,15 +361,17 @@ AProcedureInteractiveTarget::AProcedureInteractiveTarget() {
   DescriptionText->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
   DescriptionText->SetWorldSize(6.2f);
   DescriptionText->SetTextRenderColor(FColor::White);
-  DescriptionText->SetText(
-      FText::FromString(TEXT("Toque na bolha para posicionar o braço na calha")));
+  DescriptionText->SetText(FText::FromString(
+      TEXT("Toque na bolha para posicionar o braço na calha")));
+  DescriptionText->SetVisibility(false);
+  DescriptionText->SetHiddenInGame(true);
 }
 
 void AProcedureInteractiveTarget::BeginPlay() {
   Super::BeginPlay();
   BaseLocation = GetActorLocation();
   RunningTime = 0.0f;
-  ActivationGracePeriod = 0.8f;
+  ActivationGracePeriod = 1.5f;
   bHasInteracted = false;
 
   if (OverlapSphere) {
@@ -382,8 +385,8 @@ void AProcedureInteractiveTarget::BeginPlay() {
   // Fallback visual caso BP_ActionBubble não esteja disponível
   if (!bSpawnedNativeBubble && BubbleMesh) {
     if (UMaterialInterface *TransMat = LoadObject<UMaterialInterface>(
-            nullptr,
-            TEXT("/Engine/VREditor/TransformGizmo/TransformGizmoMaterial.TransformGizmoMaterial"))) {
+            nullptr, TEXT("/Engine/VREditor/TransformGizmo/"
+                          "TransformGizmoMaterial.TransformGizmoMaterial"))) {
       UMaterialInstanceDynamic *DynMat =
           UMaterialInstanceDynamic::Create(TransMat, this);
       if (DynMat) {
@@ -427,8 +430,8 @@ void AProcedureInteractiveTarget::SpawnNativeActionBubble() {
   Params.SpawnCollisionHandlingOverride =
       ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-  AActor *Bubble = World->SpawnActor<AActor>(
-      ActionBubbleClass, BaseLocation, FRotator::ZeroRotator, Params);
+  AActor *Bubble = World->SpawnActor<AActor>(ActionBubbleClass, BaseLocation,
+                                             FRotator::ZeroRotator, Params);
   if (!Bubble) {
     return;
   }
@@ -436,7 +439,12 @@ void AProcedureInteractiveTarget::SpawnNativeActionBubble() {
   SpawnedActionBubble = Bubble;
   bSpawnedNativeBubble = true;
 
-  // Escala ergonômica (~30 cm) para caber perfeitamente sobre a calha/braço/bandeja
+  // Sem colisão durante o período de graça: evita que uma mão que ainda está
+  // na região acione a bolha assim que ela nasce
+  Bubble->SetActorEnableCollision(false);
+
+  // Escala ergonômica (~30 cm) para caber perfeitamente sobre a
+  // calha/braço/bandeja
   Bubble->SetActorScale3D(FVector(0.65f, 0.65f, 0.65f));
 
   // Oculta a esfera opaca de fallback para exibir apenas a bolha azul nativa
@@ -445,9 +453,9 @@ void AProcedureInteractiveTarget::SpawnNativeActionBubble() {
     BubbleMesh->SetHiddenInGame(true);
   }
 
-  // Configura SetBubbleRight(true) na bolha nativa para ela ficar verde e estourar ao toque VR
-  if (UFunction *SetRightFunc =
-          Bubble->FindFunction(TEXT("SetBubbleRight"))) {
+  // Configura SetBubbleRight(true) na bolha nativa para ela ficar verde e
+  // estourar ao toque VR
+  if (UFunction *SetRightFunc = Bubble->FindFunction(TEXT("SetBubbleRight"))) {
     TArray<uint8> Parms;
     Parms.SetNumZeroed(FMath::Max<int32>(1, SetRightFunc->ParmsSize));
     for (TFieldIterator<FProperty> PropIt(SetRightFunc); PropIt; ++PropIt) {
@@ -458,8 +466,8 @@ void AProcedureInteractiveTarget::SpawnNativeActionBubble() {
         }
       }
     }
-    Bubble->ProcessEvent(SetRightFunc,
-                         SetRightFunc->ParmsSize > 0 ? Parms.GetData() : nullptr);
+    Bubble->ProcessEvent(
+        SetRightFunc, SetRightFunc->ParmsSize > 0 ? Parms.GetData() : nullptr);
   }
 
   // Vincula os Event Dispatchers da bolha nativa com segurança de assinatura
@@ -473,17 +481,17 @@ void AProcedureInteractiveTarget::SpawnNativeActionBubble() {
     const int32 NumParms = DelProp->SignatureFunction->NumParms;
     FScriptDelegate ScriptDel;
     if (NumParms == 0) {
-      ScriptDel.BindUFunction(
-          this, FName(TEXT("HandleNativeBubbleEventNoArgs")));
+      ScriptDel.BindUFunction(this,
+                              FName(TEXT("HandleNativeBubbleEventNoArgs")));
     } else if (NumParms == 1) {
       FProperty *FirstProp =
           CastField<FProperty>(DelProp->SignatureFunction->ChildProperties);
       if (CastField<FIntProperty>(FirstProp)) {
-        ScriptDel.BindUFunction(
-            this, FName(TEXT("HandleNativeBubbleEventInt")));
+        ScriptDel.BindUFunction(this,
+                                FName(TEXT("HandleNativeBubbleEventInt")));
       } else if (CastField<FObjectProperty>(FirstProp)) {
-        ScriptDel.BindUFunction(
-            this, FName(TEXT("HandleNativeBubbleEventActor")));
+        ScriptDel.BindUFunction(this,
+                                FName(TEXT("HandleNativeBubbleEventActor")));
       }
     }
 
@@ -529,12 +537,16 @@ void AProcedureInteractiveTarget::Tick(float DeltaTime) {
 
   if (ActivationGracePeriod > 0.0f) {
     ActivationGracePeriod -= DeltaTime;
+    if (ActivationGracePeriod <= 0.0f && SpawnedActionBubble &&
+        IsValid(SpawnedActionBubble)) {
+      SpawnedActionBubble->SetActorEnableCollision(true);
+    }
   }
 
   // Se a bolha nativa estourou (destruída após ficar verde ao toque da mão VR),
   // dispara imediatamente a conclusão da etapa!
-  if (bSpawnedNativeBubble && !bHasInteracted && RunningTime > 0.4f &&
-      !IsValid(SpawnedActionBubble)) {
+  if (bSpawnedNativeBubble && !bHasInteracted &&
+      ActivationGracePeriod <= 0.0f && !IsValid(SpawnedActionBubble)) {
     TriggerInteraction();
     return;
   }
@@ -579,8 +591,9 @@ void AProcedureInteractiveTarget::HandleOverlap(
     return;
   }
 
-  // Se a bolha nativa BP_ActionBubble está ativa, ela já gerencia LeftHand/RightHand
-  // com feedback verde; aqui aceitamos estritamente componentes de mão/dedo VR
+  // Se a bolha nativa BP_ActionBubble está ativa, ela já gerencia
+  // LeftHand/RightHand com feedback verde; aqui aceitamos estritamente
+  // componentes de mão/dedo VR
   bool bIsVRHand = false;
   if (OtherComp) {
     if (OtherComp->ComponentHasTag(TEXT("LeftHand")) ||
@@ -779,7 +792,8 @@ void AClinicalProcedureDirector::Tick(float DeltaTime) {
     }
   }
 
-  // Suporte a depuração rápida no teclado (Teclas P ou N iniciam/avançam a etapa)
+  // Suporte a depuração rápida no teclado (Teclas P ou N iniciam/avançam a
+  // etapa)
   if (APlayerController *PC =
           UGameplayStatics::GetPlayerController(GetWorld(), 0)) {
     if (PC->WasInputKeyJustPressed(EKeys::P) ||
@@ -820,7 +834,8 @@ void AClinicalProcedureDirector::CheckDialogueEndCondition(float DeltaTime) {
 
   const bool bIsSpeakingNow = (VoiceComp && VoiceComp->IsSpeaking());
 
-  // Se já sabemos que o diálogo encerrou, apenas aguarda o paciente terminar o áudio atual + 0.6s
+  // Se já sabemos que o diálogo encerrou, apenas aguarda o paciente terminar o
+  // áudio atual + 0.6s
   if (bDialogueStoryFinished) {
     if (!bIsSpeakingNow) {
       PostSpeechSettleTimer += DeltaTime;
@@ -879,8 +894,9 @@ void AClinicalProcedureDirector::CheckDialogueEndCondition(float DeltaTime) {
     }
   }
 
-  // Fallback determinístico 1: O diálogo foi aberto (BP_Dialogue_Step existiu ou paciente falou)
-  // e agora tanto o BP_Dialogue_Step foi destruído quanto o Widget de Quiz foi ocultado!
+  // Fallback determinístico 1: O diálogo foi aberto (BP_Dialogue_Step existiu
+  // ou paciente falou) e agora tanto o BP_Dialogue_Step foi destruído quanto o
+  // Widget de Quiz foi ocultado!
   if (bDialogueWasOpened && !bDialogueStepActorExists &&
       !bDialogueWidgetVisible) {
     bDialogueStoryFinished = true;
@@ -895,8 +911,9 @@ void AClinicalProcedureDirector::CheckDialogueEndCondition(float DeltaTime) {
   if (StoryTeller && bPatientSpokeDialogue) {
     FIntProperty *IndexProp = CastField<FIntProperty>(
         StoryTeller->GetClass()->FindPropertyByName(TEXT("CurrentStoryIndex")));
-    FObjectProperty *StoryObjProp = CastField<FObjectProperty>(
-        StoryTeller->GetClass()->FindPropertyByName(TEXT("CurrentStoryObject")));
+    FObjectProperty *StoryObjProp =
+        CastField<FObjectProperty>(StoryTeller->GetClass()->FindPropertyByName(
+            TEXT("CurrentStoryObject")));
     if (IndexProp && StoryObjProp) {
       const int32 CurrentIndex =
           IndexProp->GetPropertyValue_InContainer(StoryTeller);
@@ -990,21 +1007,19 @@ void AClinicalProcedureDirector::SpawnTargetForCurrentStep() {
   SpawnParams.SpawnCollisionHandlingOverride =
       ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-  CurrentActiveTarget = GetWorld()->SpawnActor<AProcedureInteractiveTarget>(
-      AProcedureInteractiveTarget::StaticClass(), TargetLoc,
-      FRotator::ZeroRotator, SpawnParams);
+  // Spawn adiado: define StepNumber antes do BeginPlay da bolha
+  const FTransform TargetXform(FRotator::ZeroRotator, TargetLoc);
+  CurrentActiveTarget = GetWorld()->SpawnActorDeferred<AProcedureInteractiveTarget>(
+      AProcedureInteractiveTarget::StaticClass(), TargetXform, nullptr, nullptr,
+      ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 
   if (CurrentActiveTarget) {
+    CurrentActiveTarget->StepNumber = CurrentStepNumber;
+    CurrentActiveTarget->StepTitle = Title;
+    CurrentActiveTarget->Instruction = Instruction;
     CurrentActiveTarget->OnTargetInteracted.AddDynamic(
         this, &AClinicalProcedureDirector::HandleTargetInteracted);
-    CurrentActiveTarget->SetupTarget(CurrentStepNumber, Title, Instruction,
-                                     TargetLoc);
-  }
-
-  if (GEngine) {
-    GEngine->AddOnScreenDebugMessage(
-        849300, 8.0f, FColor::Cyan,
-        FString::Printf(TEXT("[%s] %s"), *Title, *Instruction));
+    UGameplayStatics::FinishSpawningActor(CurrentActiveTarget, TargetXform);
   }
 
   OnStepChanged.Broadcast(CurrentStepNumber, Title);
@@ -1052,15 +1067,17 @@ AClinicalProcedureDirector::CalculateTargetLocationForStep(int32 StepNum) {
   }
 
   // Vetores anatômicos em espaço de mundo independentes da rotação da sala:
-  // ForwardDir aponta do peito/rosto do Emanuel para o estudante (+Y do componente BodyMesh)
-  // RightSideDir aponta do ombro esquerdo para o ombro direito (em direção à calha azul)
+  // ForwardDir aponta do peito/rosto do Emanuel para o estudante (+Y do
+  // componente BodyMesh) RightSideDir aponta do ombro esquerdo para o ombro
+  // direito (em direção à calha azul)
   FVector ForwardDir = FVector(1.0f, 0.0f, 0.0f);
   FVector RightSideDir = FVector(0.0f, 1.0f, 0.0f);
 
   if (BodyMesh) {
-    const FVector NoseWorld = BodyMesh->GetComponentTransform()
-                                  .TransformVectorNoScale(FVector(0.0f, 1.0f, 0.0f))
-                                  .GetSafeNormal2D();
+    const FVector NoseWorld =
+        BodyMesh->GetComponentTransform()
+            .TransformVectorNoScale(FVector(0.0f, 1.0f, 0.0f))
+            .GetSafeNormal2D();
     if (!NoseWorld.IsNearlyZero()) {
       ForwardDir = NoseWorld;
     }
@@ -1098,7 +1115,8 @@ AClinicalProcedureDirector::CalculateTargetLocationForStep(int32 StepNum) {
     }
   }
 
-  // 3. Etapas 15 & 16: Bandeja branca de materiais sobre a bancada (BP_Anchor_Tray)
+  // 3. Etapas 15 & 16: Bandeja branca de materiais sobre a bancada
+  // (BP_Anchor_Tray)
   if (StepNum == 15 || StepNum == 16) {
     TArray<AActor *> AllActors;
     UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(),
