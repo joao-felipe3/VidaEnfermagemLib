@@ -251,6 +251,7 @@ void UPatientLookAtComponent::EnsureInitialized() {
         Instance->MaxEyePitch = MaxEyePitch;
         Instance->HeadSpeed = HeadSpeed;
         Instance->BodyOffset = BodyOffset;
+        Instance->RightClavicleOffset = RightClavicleOffset;
         Instance->RightArmOffset = RightArmOffset;
         Instance->RightForeArmOffset = RightForeArmOffset;
         Instance->RightHandOffset = RightHandOffset;
@@ -1365,6 +1366,7 @@ void UPatientLookAtComponent::TickComponent(
   // Sincroniza sobreposição de braço, limites e offsets em tempo real
   Instance->ArmOverlayPose = ArmOverlayPose;
   Instance->BodyOffset = BodyOffset;
+  Instance->RightClavicleOffset = RightClavicleOffset;
   Instance->RightArmOffset = RightArmOffset;
   Instance->RightForeArmOffset = RightForeArmOffset;
   Instance->RightHandOffset = RightHandOffset;

@@ -350,8 +350,8 @@ AProcedureInteractiveTarget::AProcedureInteractiveTarget() {
   TitleText->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
   TitleText->SetWorldSize(8.5f);
   TitleText->SetTextRenderColor(FColor(0, 229, 255)); // Ciano brilhante
-  TitleText->SetText(FText::GetEmpty());
-  TitleText->SetVisibility(false, true);
+  TitleText->SetText(FText::FromString(TEXT("ETAPA 8 [CRÍTICA]")));
+  TitleText->SetVisibility(false);
   TitleText->SetHiddenInGame(true);
 
   DescriptionText =
@@ -361,8 +361,9 @@ AProcedureInteractiveTarget::AProcedureInteractiveTarget() {
   DescriptionText->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
   DescriptionText->SetWorldSize(6.2f);
   DescriptionText->SetTextRenderColor(FColor::White);
-  DescriptionText->SetText(FText::GetEmpty());
-  DescriptionText->SetVisibility(false, true);
+  DescriptionText->SetText(FText::FromString(
+      TEXT("Toque na bolha para posicionar o braço na calha")));
+  DescriptionText->SetVisibility(false);
   DescriptionText->SetHiddenInGame(true);
 }
 
@@ -372,18 +373,6 @@ void AProcedureInteractiveTarget::BeginPlay() {
   RunningTime = 0.0f;
   ActivationGracePeriod = 1.5f;
   bHasInteracted = false;
-
-  // Garante que nenhum texto flutuante seja renderizado (usuário solicitou apenas a bolha)
-  if (TitleText) {
-    TitleText->SetText(FText::GetEmpty());
-    TitleText->SetVisibility(false, true);
-    TitleText->SetHiddenInGame(true);
-  }
-  if (DescriptionText) {
-    DescriptionText->SetText(FText::GetEmpty());
-    DescriptionText->SetVisibility(false, true);
-    DescriptionText->SetHiddenInGame(true);
-  }
 
   if (OverlapSphere) {
     OverlapSphere->OnComponentBeginOverlap.AddDynamic(
@@ -583,10 +572,10 @@ void AProcedureInteractiveTarget::Tick(float DeltaTime) {
     FRotator LookRot = (CamLoc - GetActorLocation()).Rotation();
     LookRot.Pitch = 0.0f;
     LookRot.Roll = 0.0f;
-    if (TitleText && TitleText->IsVisible()) {
+    if (TitleText) {
       TitleText->SetWorldRotation(LookRot);
     }
-    if (DescriptionText && DescriptionText->IsVisible()) {
+    if (DescriptionText) {
       DescriptionText->SetWorldRotation(LookRot);
     }
   }
@@ -668,14 +657,10 @@ void AProcedureInteractiveTarget::SetupTarget(int32 InStepNumber,
   }
 
   if (TitleText) {
-    TitleText->SetText(FText::GetEmpty());
-    TitleText->SetVisibility(false, true);
-    TitleText->SetHiddenInGame(true);
+    TitleText->SetText(FText::FromString(StepTitle));
   }
   if (DescriptionText) {
-    DescriptionText->SetText(FText::GetEmpty());
-    DescriptionText->SetVisibility(false, true);
-    DescriptionText->SetHiddenInGame(true);
+    DescriptionText->SetText(FText::FromString(Instruction));
   }
 }
 
@@ -1024,9 +1009,10 @@ void AClinicalProcedureDirector::SpawnTargetForCurrentStep() {
 
   // Spawn adiado: define StepNumber antes do BeginPlay da bolha
   const FTransform TargetXform(FRotator::ZeroRotator, TargetLoc);
-  CurrentActiveTarget = GetWorld()->SpawnActorDeferred<AProcedureInteractiveTarget>(
-      AProcedureInteractiveTarget::StaticClass(), TargetXform, nullptr, nullptr,
-      ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+  CurrentActiveTarget =
+      GetWorld()->SpawnActorDeferred<AProcedureInteractiveTarget>(
+          AProcedureInteractiveTarget::StaticClass(), TargetXform, nullptr,
+          nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 
   if (CurrentActiveTarget) {
     CurrentActiveTarget->StepNumber = CurrentStepNumber;

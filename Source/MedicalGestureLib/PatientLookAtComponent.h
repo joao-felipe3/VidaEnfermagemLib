@@ -57,6 +57,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
 	FVector BodyOffset = FVector(0.0f, 4.5f, 0.0f);
 
+	// Offset procedural da clavícula direita para projetar ombro suavemente à frente ao estender
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
+	FRotator RightClavicleOffset = FRotator::ZeroRotator;
+
 	// Offset procedural do braço direito para evitar que o braço colida com a calha de coleta
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PoseAdjust")
 	FRotator RightArmOffset = FRotator(0.0f, -6.0f, 4.0f);
