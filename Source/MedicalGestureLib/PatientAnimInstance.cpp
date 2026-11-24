@@ -90,10 +90,12 @@ void FPatientAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float D
 	ForcedConcern = Instance->ForcedConcern;
 	ForcedPain = Instance->ForcedPain;
 	bIsFaceInstance = Instance->bIsFaceInstance;
+	bIsClothingInstance = Instance->bIsClothingInstance;
+	bRightSleeveRolledUp = Instance->bRightSleeveRolledUp;
 
-	// Quando executando na malha Face (MetaHuman), copia a pose e mapa de ossos da malha do corpo (Body)
+	// Quando executando na malha Face ou Vestimenta (MetaHuman), copia a pose e mapa de ossos da malha do corpo (Body)
 	SourceMesh = Instance->SourceMesh;
-	if (bIsFaceInstance && SourceMesh.IsValid())
+	if ((bIsFaceInstance || bIsClothingInstance) && SourceMesh.IsValid())
 	{
 		const USkeletalMeshComponent* SrcMesh = SourceMesh.Get();
 		const USkeletalMeshComponent* TargetComp = Instance->GetSkelMeshComponent();
@@ -226,12 +228,10 @@ void FPatientAnimInstanceProxy::Update(float DeltaSeconds)
 
 bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 {
-	if (bIsFaceInstance)
+	if (bIsFaceInstance || bIsClothingInstance)
 	{
-		// Na malha Face do MetaHuman: inicializa em RefPose e copia as transformações relativas
-		// dos ossos do corpo (root -> pelvis -> spine_01..05 -> neck_01..02 -> head).
-		// Os 843 ossos da face (FACIAL_...) não existem no corpo e permanecem em sua pose local de referência,
-		// sendo deformados pelo RigLogic a partir das curvas faciais abaixo!
+		// Na malha Face ou Vestimenta (MetaHuman): inicializa em RefPose e copia as transformações relativas
+		// dos ossos do corpo (root -> pelvis -> spine_01..05 -> clavicles -> arms -> hands -> neck -> head).
 		Output.ResetToRefPose();
 		if (SourceMeshTransformArray.Num() > 0 && SourceMesh.IsValid())
 		{
@@ -258,6 +258,31 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext& Output)
 						else
 						{
 							Output.Pose[PoseBoneIndex] = SourceMeshTransformArray[SourceBoneIndex];
+						}
+					}
+				}
+			}
+
+			// Se for instância de vestimenta (Tops) e a manga direita estiver arregaçada, encolhe os ossos do antebraço e mão
+			// para que o tecido desapareça exatamente acima do cotovelo, revelando o braço do MetaHuman
+			if (bIsClothingInstance && bRightSleeveRolledUp)
+			{
+				static const FName SleeveBonesToHide[] = {
+					TEXT("lowerarm_r"), TEXT("lowerarm_twist_01_r"), TEXT("lowerarm_twist_02_r"),
+					TEXT("lowerarm_correctiveRoot_r"), TEXT("lowerarm_bck_r"), TEXT("lowerarm_fwd_r"),
+					TEXT("lowerarm_in_r"), TEXT("lowerarm_out_r"), TEXT("wrist_inner_r"), TEXT("wrist_outer_r"),
+					TEXT("hand_r"), TEXT("upperarm_twist_02_r")
+				};
+
+				for (const FName& SleeveBone : SleeveBonesToHide)
+				{
+					const int32 BoneIdx = PoseBones.GetPoseBoneIndexForBoneName(SleeveBone);
+					if (BoneIdx != INDEX_NONE)
+					{
+						const FCompactPoseBoneIndex CompactIdx = PoseBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIdx));
+						if (CompactIdx != INDEX_NONE)
+						{
+							Output.Pose[CompactIdx].SetScale3D(FVector(0.0001f, 0.0001f, 0.0001f));
 						}
 					}
 				}

@@ -76,8 +76,10 @@ private:
 	bool bCognitiveGlance = false;
 	bool bWasInCognitiveGlance = false;
 	bool bIsFaceInstance = false;
+	bool bIsClothingInstance = false;
+	bool bRightSleeveRolledUp = false;
 
-	// Cópia de pose de ossos do corpo quando executando na malha Face
+	// Cópia de pose de ossos do corpo quando executando na malha Face ou Vestimenta (Tops)
 	TWeakObjectPtr<const USkeletalMeshComponent> SourceMesh = nullptr;
 	TArray<FTransform> SourceMeshTransformArray;
 	TMap<int32, int32> BoneMapToSource;
@@ -183,7 +185,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
 	bool bIsFaceInstance = false;
 
-	// Componente de malha fonte (Body) para cópia de pose quando bIsFaceInstance = true
+	// Executa na malha de vestimenta (Tops/Hoodie) copiando ossos do corpo e permitindo arregaçar manga
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clothing")
+	bool bIsClothingInstance = false;
+
+	// Controla visualmente se a manga direita deve ser encolhida/arregaçada
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clothing")
+	bool bRightSleeveRolledUp = false;
+
+	// Componente de malha fonte (Body) para cópia de pose quando bIsFaceInstance ou bIsClothingInstance = true
 	UPROPERTY(Transient)
 	TWeakObjectPtr<const USkeletalMeshComponent> SourceMesh;
 

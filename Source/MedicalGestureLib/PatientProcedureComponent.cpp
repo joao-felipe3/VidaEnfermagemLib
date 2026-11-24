@@ -1,5 +1,6 @@
 #include "PatientProcedureComponent.h"
 #include "PatientLookAtComponent.h"
+#include "PatientAnimInstance.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -142,6 +143,19 @@ void UPatientProcedureComponent::TickComponent(float DeltaTime, ELevelTick TickT
 
 	UpdateArmOffsets(DeltaTime);
 	UpdateTourniquetVisual();
+
+	if (TopsMesh.IsValid())
+	{
+		if (UPatientAnimInstance* TopsAnim = Cast<UPatientAnimInstance>(TopsMesh->GetAnimInstance()))
+		{
+			TopsAnim->bRightSleeveRolledUp = IsRightArmExposed();
+			TopsAnim->bIsClothingInstance = true;
+			if (BodyMesh.IsValid())
+			{
+				TopsAnim->SourceMesh = BodyMesh.Get();
+			}
+		}
+	}
 }
 
 void UPatientProcedureComponent::InitializeVeinData()
@@ -188,6 +202,8 @@ void UPatientProcedureComponent::SetArmInCollectionPose(bool bInCollection)
 	if (bInCollection)
 	{
 		bHasActivatedArmPose = true;
+		// Ao estender o braço para a calha, arregaça a manga para expor a fossa antecubital (EERP-USP)
+		ExposeRightArm(true);
 	}
 
 	if (bArmInCollectionPose != bInCollection)
@@ -196,7 +212,7 @@ void UPatientProcedureComponent::SetArmInCollectionPose(bool bInCollection)
 		OnArmPositionChanged.Broadcast(bArmInCollectionPose);
 
 		UE_LOG(LogTemp, Warning, TEXT("PatientProcedure: Postura de coleta do braço alterada para %s"),
-			bArmInCollectionPose ? TEXT("COLETA (Supinado na Calha)") : TEXT("REPOUSO"));
+			bArmInCollectionPose ? TEXT("COLETA (Supinado na Calha com Manga Arregaçada)") : TEXT("REPOUSO"));
 	}
 }
 
@@ -263,55 +279,32 @@ void UPatientProcedureComponent::ApplyClothingVisuals()
 		}
 	};
 
-	static const FName RightSleeveBones[] = {
-		TEXT("lowerarm_r"),
-		TEXT("lowerarm_twist_01_r"),
-		TEXT("lowerarm_twist_02_r"),
-		TEXT("lowerarm_correctiveRoot_r"),
-		TEXT("upperarm_twist_02_r"),
-		TEXT("hand_r")
-	};
+	const bool bExposed = IsRightArmExposed();
 
-	switch (ClothingState)
+	// 1. Atualiza BodyHideScale na malha do corpo: 0.0f quando exposto (revela a pele real do antebraço e fossa cubital)
+	SetBodyHideScale(bExposed ? 0.0f : 1.0f);
+
+	// 2. Controla a vestimenta superior (Tops/Hoodie)
+	if (Tops && Body)
 	{
-	case EPatientClothingState::DefaultHoodie:
-		if (Tops)
+		// Se ainda estiver com LeaderPoseComponent ou sem UPatientAnimInstance, inicializa cópia procedural
+		if (Tops->LeaderPoseComponent.IsValid() || !Cast<UPatientAnimInstance>(Tops->GetAnimInstance()))
 		{
-			Tops->SetVisibility(true);
-			for (const FName& BoneName : RightSleeveBones)
-			{
-				if (Tops->GetBoneIndex(BoneName) != INDEX_NONE)
-				{
-					Tops->UnHideBoneByName(BoneName);
-				}
-			}
+			Tops->SetLeaderPoseComponent(nullptr);
+			Tops->AddTickPrerequisiteComponent(Body);
+			Tops->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			Tops->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
 		}
-		SetBodyHideScale(1.0f);
-		break;
 
-	case EPatientClothingState::SleeveRolledUp:
-		// Desativa o encolhimento WPO da pele (BodyHideScale=0) para exibir o antebraço e fossa cubital do MetaHuman
-		SetBodyHideScale(0.0f);
-		if (Tops)
+		UPatientAnimInstance* TopsAnim = Cast<UPatientAnimInstance>(Tops->GetAnimInstance());
+		if (TopsAnim)
 		{
-			Tops->SetVisibility(true);
-			for (const FName& BoneName : RightSleeveBones)
-			{
-				if (Tops->GetBoneIndex(BoneName) != INDEX_NONE)
-				{
-					Tops->HideBoneByName(BoneName, EPhysBodyOp::PBO_None);
-				}
-			}
+			TopsAnim->bIsClothingInstance = true;
+			TopsAnim->SourceMesh = Body;
+			TopsAnim->bRightSleeveRolledUp = bExposed;
 		}
-		break;
 
-	case EPatientClothingState::TopsHidden:
-		SetBodyHideScale(0.0f);
-		if (Tops)
-		{
-			Tops->SetVisibility(false);
-		}
-		break;
+		Tops->SetVisibility(ClothingState != EPatientClothingState::TopsHidden);
 	}
 }
 
