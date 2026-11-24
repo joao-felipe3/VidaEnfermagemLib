@@ -1,4 +1,5 @@
 #include "ProcedureStepActors.h"
+#include "PatientVoiceComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
@@ -393,6 +394,7 @@ void AProcedureInteractiveTarget::BeginPlay()
 	Super::BeginPlay();
 	BaseLocation = GetActorLocation();
 	RunningTime = 0.0f;
+	ActivationGracePeriod = 1.0f; // 1 segundo de imunidade contra colisões espúrias na criação
 	bHasInteracted = false;
 
 	if (OverlapSphere)
@@ -405,9 +407,9 @@ void AProcedureInteractiveTarget::BeginPlay()
 		UMaterialInstanceDynamic* DynMat = BubbleMesh->CreateAndSetMaterialInstanceDynamic(0);
 		if (DynMat)
 		{
-			DynMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.0f, 0.65f, 1.0f, 0.65f));
-			DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.0f, 0.65f, 1.0f, 0.65f));
-			DynMat->SetScalarParameterValue(TEXT("Opacity"), 0.70f);
+			DynMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.0f, 0.75f, 1.0f, 0.75f));
+			DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.0f, 0.75f, 1.0f, 0.75f));
+			DynMat->SetScalarParameterValue(TEXT("Opacity"), 0.75f);
 		}
 	}
 }
@@ -417,6 +419,11 @@ void AProcedureInteractiveTarget::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	RunningTime += DeltaTime;
+
+	if (ActivationGracePeriod > 0.0f)
+	{
+		ActivationGracePeriod -= DeltaTime;
+	}
 
 	// Flutuação vertical e pulsação suave
 	const float BobOffset = FMath::Sin(RunningTime * 2.5f) * 2.5f;
@@ -445,13 +452,33 @@ void AProcedureInteractiveTarget::HandleOverlap(UPrimitiveComponent* OverlappedC
                                                UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep,
                                                const FHitResult& SweepResult)
 {
-	if (bHasInteracted || !OtherActor || OtherActor == this)
+	if (ActivationGracePeriod > 0.0f || bHasInteracted || !OtherActor || OtherActor == this)
 	{
 		return;
 	}
 
-	const FString OtherName = OtherActor->GetName().ToLower();
-	if (OtherName.Contains(TEXT("patient")) || OtherName.Contains(TEXT("emanuel")) || OtherName.Contains(TEXT("chair")) || OtherName.Contains(TEXT("table")))
+	// Só aceita colisão do jogador ou de suas mãos / controles VR
+	bool bIsPlayerOrHand = false;
+	APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
+	if (OtherActor == PlayerPawn)
+	{
+		bIsPlayerOrHand = true;
+	}
+
+	const FString CompName = OtherComp ? OtherComp->GetName().ToLower() : FString();
+	const FString ActorName = OtherActor->GetName().ToLower();
+
+	if (CompName.Contains(TEXT("hand")) || CompName.Contains(TEXT("poke")) ||
+	    CompName.Contains(TEXT("grab")) || CompName.Contains(TEXT("controller")) ||
+	    CompName.Contains(TEXT("finger")) || CompName.Contains(TEXT("motion")) ||
+	    CompName.Contains(TEXT("sphere")) || CompName.Contains(TEXT("rig")) ||
+	    ActorName.Contains(TEXT("pawn")) || ActorName.Contains(TEXT("hand")) ||
+	    ActorName.Contains(TEXT("controller")) || ActorName.Contains(TEXT("vr")))
+	{
+		bIsPlayerOrHand = true;
+	}
+
+	if (!bIsPlayerOrHand)
 	{
 		return;
 	}
@@ -566,6 +593,28 @@ void AClinicalProcedureDirector::CheckDialogueEndCondition(float DeltaTime)
 	}
 	DialogueCheckTimer = 0.0f;
 
+	// 1. Procura o paciente e seu componente de voz
+	AActor* PatientActor = FindPatientActor();
+	UPatientVoiceComponent* VoiceComp = nullptr;
+	if (PatientActor)
+	{
+		VoiceComp = PatientActor->FindComponentByClass<UPatientVoiceComponent>();
+		if (!VoiceComp)
+		{
+			TArray<UChildActorComponent*> ChildComps;
+			PatientActor->GetComponents<UChildActorComponent>(ChildComps);
+			for (UChildActorComponent* Child : ChildComps)
+			{
+				if (Child && Child->GetChildActor())
+				{
+					VoiceComp = Child->GetChildActor()->FindComponentByClass<UPatientVoiceComponent>();
+					if (VoiceComp) break;
+				}
+			}
+		}
+	}
+
+	// 2. Busca o Storyteller no mundo
 	TArray<AActor*> AllActors;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(), AllActors);
 
@@ -598,26 +647,49 @@ void AClinicalProcedureDirector::CheckDialogueEndCondition(float DeltaTime)
 				NumActiveBubbles = BubbleHelper.Num();
 			}
 
-			const bool bStoryTellerEnded = (CurrentIndex >= TotalStories && TotalStories > 0);
-			const bool bDialogueEnded = (CurrentIndex >= 1 && NumActiveBubbles == 0 && StoryTeller->GetGameTimeSinceCreation() > 8.0f);
+			// O Storyteller original possui 2 histórias (Índice 0: pia, Índice 1: diálogo).
+			// O diálogo SÓ TERMINA quando CurrentIndex >= TotalStories (ou seja, CurrentIndex >= 2)!
+			const bool bStoryTellerFinished = (CurrentIndex >= TotalStories && TotalStories > 0 && NumActiveBubbles == 0);
 
-			if (bStoryTellerEnded || bDialogueEnded)
+			// O paciente não pode estar falando no momento
+			const bool bIsSpeaking = (VoiceComp && VoiceComp->IsSpeaking());
+
+			// Verifica se o paciente já falou alguma das falas do diálogo
+			bool bHasSpokenDialogue = false;
+			if (VoiceComp)
 			{
-				bool bQuizActive = false;
-				for (AActor* Act : AllActors)
+				const FString CurLine = VoiceComp->GetCurrentLine().ToString();
+				if (CurLine.Contains(TEXT("P1")) || CurLine.Contains(TEXT("P2")) ||
+				    CurLine.Contains(TEXT("P3")) || CurLine.Contains(TEXT("P4")) ||
+				    CurLine.Contains(TEXT("P5")) || CurLine.Contains(TEXT("P6")))
 				{
-					if (Act && Act->GetName().Contains(TEXT("Quiz")))
-					{
-						bQuizActive = true;
-						break;
-					}
+					bHasSpokenDialogue = true;
 				}
+			}
 
-				if (!bQuizActive)
+			// Verifica se há algum quiz na tela
+			bool bQuizActive = false;
+			for (AActor* Act : AllActors)
+			{
+				if (Act && Act->GetName().Contains(TEXT("Quiz")))
 				{
-					UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Diálogo com paciente concluído! Iniciando Etapa 8..."));
-					StartProcedure();
+					bQuizActive = true;
+					break;
 				}
+			}
+
+			// Condição real: O Storyteller concluiu todas as histórias (CurrentIndex >= 2),
+			// o paciente terminou todas as falas (!bIsSpeaking) e não há quiz ativo na tela.
+			if (bStoryTellerFinished && !bIsSpeaking && !bQuizActive && StoryTeller->GetGameTimeSinceCreation() > 15.0f)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Diálogo concluído e falas do paciente encerradas com sucesso! Iniciando Etapa 8..."));
+				StartProcedure();
+			}
+			else if (bHasSpokenDialogue && !bIsSpeaking && !bQuizActive && NumActiveBubbles == 0 && CurrentIndex >= 1 && StoryTeller->GetGameTimeSinceCreation() > 25.0f)
+			{
+				// Fallback caso o Storyteller fique em índice 1 mas todas as falas e o quiz tenham terminado
+				UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Diálogo finalizado via falas concluídas! Iniciando Etapa 8..."));
+				StartProcedure();
 			}
 		}
 	}
@@ -701,12 +773,12 @@ void AClinicalProcedureDirector::SpawnTargetForCurrentStep()
 
 	if (CurrentActiveTarget)
 	{
-		CurrentActiveTarget->SetupTarget(CurrentStepNumber, Title, Instruction, TargetLoc);
 		CurrentActiveTarget->OnTargetInteracted.AddDynamic(this, &AClinicalProcedureDirector::HandleTargetInteracted);
+		CurrentActiveTarget->SetupTarget(CurrentStepNumber, Title, Instruction, TargetLoc);
 	}
 
 	OnStepChanged.Broadcast(CurrentStepNumber, Title);
-	UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Alvo gerado para Etapa %d em %s"),
+	UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Alvo gerado com sucesso para Etapa %d em %s"),
 		CurrentStepNumber, *TargetLoc.ToString());
 }
 

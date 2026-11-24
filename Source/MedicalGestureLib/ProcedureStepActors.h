@@ -256,6 +256,7 @@ protected:
 private:
 	bool bHasInteracted = false;
 	float RunningTime = 0.0f;
+	float ActivationGracePeriod = 1.0f;
 	FVector BaseLocation = FVector::ZeroVector;
 };
 
