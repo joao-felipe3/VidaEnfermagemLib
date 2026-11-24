@@ -2,6 +2,7 @@
 
 #include "PatientLookAtComponent.h"
 #include "PatientProcedureComponent.h"
+#include "ProcedureStepActors.h"
 
 #include "Animation/AnimSequenceBase.h"
 #include "Camera/CameraComponent.h"
@@ -226,6 +227,16 @@ void UPatientLookAtComponent::EnsureInitialized() {
           Owner->AddInstanceComponent(ProcComp);
           UE_LOG(LogTemp, Log, TEXT("PatientLookAt: UPatientProcedureComponent registrado com sucesso em '%s'"),
                  *Owner->GetName());
+        }
+      }
+
+      // Garante que o AClinicalProcedureDirector exista no mundo para orquestrar as etapas após o diálogo
+      if (UWorld* World = Owner->GetWorld()) {
+        if (!UGameplayStatics::GetActorOfClass(World, AClinicalProcedureDirector::StaticClass())) {
+          FActorSpawnParameters SpawnParams;
+          SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+          World->SpawnActor<AClinicalProcedureDirector>(AClinicalProcedureDirector::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+          UE_LOG(LogTemp, Log, TEXT("PatientLookAt: AClinicalProcedureDirector auto-instanciado com sucesso no mundo."));
         }
       }
 

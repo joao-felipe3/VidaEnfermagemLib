@@ -193,3 +193,138 @@ private:
 	UFUNCTION()
 	void HandleTrayUpdated(EClinicalMaterialItem Item, bool bComplete);
 };
+
+// ============================================================================
+// ALVO INTERATIVO VR (BOLHA DE AÇÃO COM BILLBOARD 3D PARA ETAPAS)
+// ============================================================================
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnProcedureTargetInteracted, int32, StepNumber);
+
+UCLASS(Blueprintable, BlueprintType)
+class MEDICALGESTURELIB_API AProcedureInteractiveTarget : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AProcedureInteractiveTarget();
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	class USceneComponent* TargetRoot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	class USphereComponent* OverlapSphere;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	class UStaticMeshComponent* BubbleMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	class UTextRenderComponent* TitleText;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	class UTextRenderComponent* DescriptionText;
+
+	/** Número da etapa associada (8, 9, 10, 11, 13, 16) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target")
+	int32 StepNumber = 8;
+
+	/** Título formatado com criticidade */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target")
+	FString StepTitle = TEXT("ETAPA 8 [CRÍTICA]");
+
+	/** Instrução detalhada em português */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target")
+	FString Instruction = TEXT("Posicione o braço do paciente na calha com a palma para cima");
+
+	/** Delegate disparado quando o usuário toca ou clica no alvo */
+	UPROPERTY(BlueprintAssignable, Category = "Target")
+	FOnProcedureTargetInteracted OnTargetInteracted;
+
+	UFUNCTION(BlueprintCallable, Category = "Target")
+	void TriggerInteraction();
+
+	void SetupTarget(int32 InStepNumber, const FString& InTitle, const FString& InInstruction, const FVector& InWorldLocation);
+
+protected:
+	UFUNCTION()
+	void HandleOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+	                   UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep,
+	                   const FHitResult& SweepResult);
+
+private:
+	bool bHasInteracted = false;
+	float RunningTime = 0.0f;
+	FVector BaseLocation = FVector::ZeroVector;
+};
+
+// ============================================================================
+// DIRETOR / ORQUESTRADOR DO FLUXO CLÍNICO APÓS O DIÁLOGO
+// ============================================================================
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnProcedureDirectorStepChanged, int32, StepNumber, const FString&, StepTitle);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnProcedureDirectorCompleted, float, FinalClinicalScore);
+
+UCLASS(Blueprintable, BlueprintType)
+class MEDICALGESTURELIB_API AClinicalProcedureDirector : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AClinicalProcedureDirector();
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+
+	/** Etapa clínica atualmente ativa (8, 9, 15, 10, 11, 13) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Procedure")
+	int32 CurrentStepNumber = 0;
+
+	/** Se o procedimento foi iniciado após o término do diálogo */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Procedure")
+	bool bProcedureStarted = false;
+
+	/** Se o procedimento foi concluído */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Procedure")
+	bool bProcedureCompleted = false;
+
+	/** Inicia a fase de venopunção (Etapas 8 a 16) */
+	UFUNCTION(BlueprintCallable, Category = "Procedure")
+	void StartProcedure();
+
+	/** Avança manualmente ou programaticamente para a próxima etapa */
+	UFUNCTION(BlueprintCallable, Category = "Procedure")
+	void AdvanceToStep(int32 NextStepNumber);
+
+	/** Callback recebido do alvo interativo */
+	UFUNCTION()
+	void HandleTargetInteracted(int32 StepNumber);
+
+	/** Localiza o paciente MetaHuman Emanuel na cena */
+	UFUNCTION(BlueprintCallable, Category = "Procedure")
+	AActor* FindPatientActor() const;
+
+	/** Localiza o componente de procedimento clínico */
+	UFUNCTION(BlueprintCallable, Category = "Procedure")
+	UPatientProcedureComponent* GetProcedureComponent() const;
+
+	UPROPERTY(BlueprintAssignable, Category = "Procedure")
+	FOnProcedureDirectorStepChanged OnStepChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Procedure")
+	FOnProcedureDirectorCompleted OnProcedureCompleted;
+
+private:
+	void CheckDialogueEndCondition(float DeltaTime);
+	void SpawnTargetForCurrentStep();
+	FVector CalculateTargetLocationForStep(int32 StepNum);
+
+	UPROPERTY()
+	AProcedureInteractiveTarget* CurrentActiveTarget = nullptr;
+
+	float DialogueCheckTimer = 0.0f;
+	float TransitionTimer = 0.0f;
+	bool bWaitingForNextStep = false;
+	int32 PendingStepNumber = 0;
+};
