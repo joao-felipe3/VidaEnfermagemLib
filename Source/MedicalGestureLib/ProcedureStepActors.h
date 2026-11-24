@@ -209,6 +209,7 @@ public:
 	AProcedureInteractiveTarget();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -253,10 +254,25 @@ protected:
 	                   UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep,
 	                   const FHitResult& SweepResult);
 
+	UFUNCTION()
+	void HandleNativeBubbleEventNoArgs();
+
+	UFUNCTION()
+	void HandleNativeBubbleEventInt(int32 BubbleIdx);
+
+	UFUNCTION()
+	void HandleNativeBubbleEventActor(AActor* BubbleActor);
+
 private:
+	void SpawnNativeActionBubble();
+
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> SpawnedActionBubble = nullptr;
+
+	bool bSpawnedNativeBubble = false;
 	bool bHasInteracted = false;
 	float RunningTime = 0.0f;
-	float ActivationGracePeriod = 1.0f;
+	float ActivationGracePeriod = 0.8f;
 	FVector BaseLocation = FVector::ZeroVector;
 };
 
@@ -302,6 +318,17 @@ public:
 	UFUNCTION()
 	void HandleTargetInteracted(int32 StepNumber);
 
+	/** Callback vinculado diretamente ao Event Dispatcher OnStoryTellerEnded do BP_Bubble_StoryTellerBase */
+	UFUNCTION()
+	void HandleStoryTellerEnded();
+
+	/** Callbacks vinculados ao UPatientVoiceComponent para rastrear histórico real de falas */
+	UFUNCTION()
+	void HandlePatientSpeechStarted(FName LineId, const FText& LineText);
+
+	UFUNCTION()
+	void HandlePatientSpeechFinished(FName LineId);
+
 	/** Localiza o paciente MetaHuman Emanuel na cena */
 	UFUNCTION(BlueprintCallable, Category = "Procedure")
 	AActor* FindPatientActor() const;
@@ -317,6 +344,7 @@ public:
 	FOnProcedureDirectorCompleted OnProcedureCompleted;
 
 private:
+	void TryBindSceneEvents();
 	void CheckDialogueEndCondition(float DeltaTime);
 	void SpawnTargetForCurrentStep();
 	FVector CalculateTargetLocationForStep(int32 StepNum);
@@ -324,6 +352,14 @@ private:
 	UPROPERTY()
 	AProcedureInteractiveTarget* CurrentActiveTarget = nullptr;
 
+	bool bBoundToStoryTeller = false;
+	bool bBoundToVoiceComponent = false;
+	bool bStoryTellerEndedReceived = false;
+	bool bDialogueWasOpened = false;
+	bool bDialogueStoryFinished = false;
+	bool bPatientSpokeDialogue = false;
+
+	float PostSpeechSettleTimer = 0.0f;
 	float DialogueCheckTimer = 0.0f;
 	float TransitionTimer = 0.0f;
 	bool bWaitingForNextStep = false;

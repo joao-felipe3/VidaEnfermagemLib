@@ -1,1082 +1,1315 @@
 #include "ProcedureStepActors.h"
-#include "PatientVoiceComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/ChildActorComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Components/ChildActorComponent.h"
-#include "Camera/PlayerCameraManager.h"
+#include "Components/WidgetComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
-#include "Materials/MaterialInstanceDynamic.h"
-#include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "PatientVoiceComponent.h"
+#include "UObject/ConstructorHelpers.h"
+#include "UObject/UnrealType.h"
+
 
 // ============================================================================
 // BASE STEP
 // ============================================================================
 
-AProcedureStepBase::AProcedureStepBase()
-{
-	PrimaryActorTick.bCanEverTick = false;
+AProcedureStepBase::AProcedureStepBase() {
+  PrimaryActorTick.bCanEverTick = false;
 }
 
-void AProcedureStepBase::BeginPlay()
-{
-	Super::BeginPlay();
-	bIsFinished = false;
+void AProcedureStepBase::BeginPlay() {
+  Super::BeginPlay();
+  bIsFinished = false;
 }
 
-void AProcedureStepBase::FinishStep()
-{
-	if (!bIsFinished)
-	{
-		bIsFinished = true;
-		OnStepFinished.Broadcast();
+void AProcedureStepBase::FinishStep() {
+  if (!bIsFinished) {
+    bIsFinished = true;
+    OnStepFinished.Broadcast();
 
-		UE_LOG(LogTemp, Warning, TEXT("ProcedureStep: [ETAPA %d CONCLUÍDA (%s)]: %s"),
-			StepNumber,
-			Criticality == EClinicalStepCriticality::EC ? TEXT("EC") : (Criticality == EClinicalStepCriticality::MC ? TEXT("MC") : TEXT("C")),
-			*StepTitle);
-	}
+    UE_LOG(LogTemp, Warning,
+           TEXT("ProcedureStep: [ETAPA %d CONCLUÍDA (%s)]: %s"), StepNumber,
+           Criticality == EClinicalStepCriticality::EC
+               ? TEXT("EC")
+               : (Criticality == EClinicalStepCriticality::MC ? TEXT("MC")
+                                                              : TEXT("C")),
+           *StepTitle);
+  }
 }
 
-UPatientProcedureComponent* AProcedureStepBase::GetPatientProcedure() const
-{
-	if (CachedProcedureComp.IsValid())
-	{
-		return CachedProcedureComp.Get();
-	}
+UPatientProcedureComponent *AProcedureStepBase::GetPatientProcedure() const {
+  if (CachedProcedureComp.IsValid()) {
+    return CachedProcedureComp.Get();
+  }
 
-	TArray<AActor*> FoundActors;
-	UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("Patient"), FoundActors);
-	if (FoundActors.Num() == 0)
-	{
-		UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("paciente"), FoundActors);
-	}
+  TArray<AActor *> FoundActors;
+  UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("Patient"),
+                                        FoundActors);
+  if (FoundActors.Num() == 0) {
+    UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("paciente"),
+                                          FoundActors);
+  }
 
-	for (AActor* Act : FoundActors)
-	{
-		if (Act)
-		{
-			if (UPatientProcedureComponent* Comp = Act->FindComponentByClass<UPatientProcedureComponent>())
-			{
-				CachedProcedureComp = Comp;
-				return Comp;
-			}
-		}
-	}
+  for (AActor *Act : FoundActors) {
+    if (Act) {
+      if (UPatientProcedureComponent *Comp =
+              Act->FindComponentByClass<UPatientProcedureComponent>()) {
+        CachedProcedureComp = Comp;
+        return Comp;
+      }
+    }
+  }
 
-	// Busca genérica por qualquer UPatientProcedureComponent no mundo
-	TArray<AActor*> AllActors;
-	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(), AllActors);
-	for (AActor* Act : AllActors)
-	{
-		if (Act)
-		{
-			if (UPatientProcedureComponent* Comp = Act->FindComponentByClass<UPatientProcedureComponent>())
-			{
-				CachedProcedureComp = Comp;
-				return Comp;
-			}
-		}
-	}
+  // Busca genérica por qualquer UPatientProcedureComponent no mundo
+  TArray<AActor *> AllActors;
+  UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(),
+                                        AllActors);
+  for (AActor *Act : AllActors) {
+    if (Act) {
+      if (UPatientProcedureComponent *Comp =
+              Act->FindComponentByClass<UPatientProcedureComponent>()) {
+        CachedProcedureComp = Comp;
+        return Comp;
+      }
+    }
+  }
 
-	return nullptr;
+  return nullptr;
 }
 
 // ============================================================================
 // ETAPA 8: POSICIONAR O BRAÇO (C)
 // ============================================================================
 
-AStep08_PositionArm::AStep08_PositionArm()
-{
-	StepNumber = 8;
-	StepTitle = TEXT("Posicionar o braço do paciente estendido sobre uma superfície estável");
-	Criticality = EClinicalStepCriticality::C;
+AStep08_PositionArm::AStep08_PositionArm() {
+  StepNumber = 8;
+  StepTitle = TEXT(
+      "Posicionar o braço do paciente estendido sobre uma superfície estável");
+  Criticality = EClinicalStepCriticality::C;
 }
 
-void AStep08_PositionArm::BeginPlay()
-{
-	Super::BeginPlay();
+void AStep08_PositionArm::BeginPlay() {
+  Super::BeginPlay();
 
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->OnArmPositionChanged.AddDynamic(this, &AStep08_PositionArm::HandleArmPositionChanged);
-		// Se já estiver na pose correta, finaliza imediatamente
-		if (Proc->bArmInCollectionPose)
-		{
-			FinishStep();
-		}
-	}
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->OnArmPositionChanged.AddDynamic(
+        this, &AStep08_PositionArm::HandleArmPositionChanged);
+    // Se já estiver na pose correta, finaliza imediatamente
+    if (Proc->bArmInCollectionPose) {
+      FinishStep();
+    }
+  }
 }
 
-void AStep08_PositionArm::RequestArmPositioning()
-{
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->SetArmInCollectionPose(true);
-	}
+void AStep08_PositionArm::RequestArmPositioning() {
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->SetArmInCollectionPose(true);
+  }
 }
 
-void AStep08_PositionArm::HandleArmPositionChanged(bool bInCollectionPose)
-{
-	if (bInCollectionPose)
-	{
-		FinishStep();
-	}
+void AStep08_PositionArm::HandleArmPositionChanged(bool bInCollectionPose) {
+  if (bInCollectionPose) {
+    FinishStep();
+  }
 }
 
 // ============================================================================
 // ETAPA 9: EXPOR O BRAÇO (C)
 // ============================================================================
 
-AStep09_ExposeArm::AStep09_ExposeArm()
-{
-	StepNumber = 9;
-	StepTitle = TEXT("Expor o braço do paciente");
-	Criticality = EClinicalStepCriticality::C;
+AStep09_ExposeArm::AStep09_ExposeArm() {
+  StepNumber = 9;
+  StepTitle = TEXT("Expor o braço do paciente");
+  Criticality = EClinicalStepCriticality::C;
 }
 
-void AStep09_ExposeArm::BeginPlay()
-{
-	Super::BeginPlay();
+void AStep09_ExposeArm::BeginPlay() {
+  Super::BeginPlay();
 
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->OnArmExposedChanged.AddDynamic(this, &AStep09_ExposeArm::HandleArmExposed);
-		if (Proc->IsRightArmExposed())
-		{
-			FinishStep();
-		}
-	}
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->OnArmExposedChanged.AddDynamic(this,
+                                         &AStep09_ExposeArm::HandleArmExposed);
+    if (Proc->IsRightArmExposed()) {
+      FinishStep();
+    }
+  }
 }
 
-void AStep09_ExposeArm::RequestSleeveRoll()
-{
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->ExposeRightArm(true);
-	}
+void AStep09_ExposeArm::RequestSleeveRoll() {
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->ExposeRightArm(true);
+  }
 }
 
-void AStep09_ExposeArm::HandleArmExposed(bool bIsExposed)
-{
-	if (bIsExposed)
-	{
-		FinishStep();
-	}
+void AStep09_ExposeArm::HandleArmExposed(bool bIsExposed) {
+  if (bIsExposed) {
+    FinishStep();
+  }
 }
 
 // ============================================================================
 // ETAPA 10: COLOCAR E APERTAR O TORNIQUETE (EC)
 // ============================================================================
 
-AStep10_ApplyTourniquet::AStep10_ApplyTourniquet()
-{
-	StepNumber = 10;
-	StepTitle = TEXT("Colocar e apertar o torniquete no braço, com as pontas voltadas para cima");
-	Criticality = EClinicalStepCriticality::EC;
+AStep10_ApplyTourniquet::AStep10_ApplyTourniquet() {
+  StepNumber = 10;
+  StepTitle = TEXT("Colocar e apertar o torniquete no braço, com as pontas "
+                   "voltadas para cima");
+  Criticality = EClinicalStepCriticality::EC;
 }
 
-void AStep10_ApplyTourniquet::BeginPlay()
-{
-	Super::BeginPlay();
+void AStep10_ApplyTourniquet::BeginPlay() {
+  Super::BeginPlay();
 
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->OnTourniquetChanged.AddDynamic(this, &AStep10_ApplyTourniquet::HandleTourniquetChanged);
-	}
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->OnTourniquetChanged.AddDynamic(
+        this, &AStep10_ApplyTourniquet::HandleTourniquetChanged);
+  }
 }
 
-void AStep10_ApplyTourniquet::ConfirmTourniquetApplied(bool bUpwardTips)
-{
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		if (!bUpwardTips)
-		{
-			Proc->LogClinicalError(10, EClinicalStepCriticality::EC,
-				TEXT("Torniquete com as pontas voltadas para baixo"),
-				TEXT("As pontas devem ficar voltadas para cima para não contaminar o campo de punção na fossa cubital e facilitar a remoção rápida."));
-		}
-		Proc->ApplyTourniquet(true);
-	}
+void AStep10_ApplyTourniquet::ConfirmTourniquetApplied(bool bUpwardTips) {
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    if (!bUpwardTips) {
+      Proc->LogClinicalError(
+          10, EClinicalStepCriticality::EC,
+          TEXT("Torniquete com as pontas voltadas para baixo"),
+          TEXT("As pontas devem ficar voltadas para cima para não contaminar o "
+               "campo de punção na fossa cubital e facilitar a remoção "
+               "rápida."));
+    }
+    Proc->ApplyTourniquet(true);
+  }
 }
 
-void AStep10_ApplyTourniquet::HandleTourniquetChanged(ETourniquetState NewState, float Duration)
-{
-	if (NewState == ETourniquetState::Tightened)
-	{
-		FinishStep();
-	}
+void AStep10_ApplyTourniquet::HandleTourniquetChanged(ETourniquetState NewState,
+                                                      float Duration) {
+  if (NewState == ETourniquetState::Tightened) {
+    FinishStep();
+  }
 }
 
 // ============================================================================
 // ETAPAS 11 & 12: INSPECIONAR, PALPAR E SELECIONAR A VEIA (EC / MC - RF04)
 // ============================================================================
 
-AStep11_12_VeinSelection::AStep11_12_VeinSelection()
-{
-	StepNumber = 11;
-	StepTitle = TEXT("Inspecionar, palpar a rede venosa e selecionar a veia a ser puncionada");
-	Criticality = EClinicalStepCriticality::EC;
+AStep11_12_VeinSelection::AStep11_12_VeinSelection() {
+  StepNumber = 11;
+  StepTitle = TEXT(
+      "Inspecionar, palpar a rede venosa e selecionar a veia a ser puncionada");
+  Criticality = EClinicalStepCriticality::EC;
 }
 
-void AStep11_12_VeinSelection::BeginPlay()
-{
-	Super::BeginPlay();
-	bHasPalpated = false;
+void AStep11_12_VeinSelection::BeginPlay() {
+  Super::BeginPlay();
+  bHasPalpated = false;
 
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->OnVeinPalpated.AddDynamic(this, &AStep11_12_VeinSelection::HandleVeinPalpated);
-		Proc->OnVeinSelected.AddDynamic(this, &AStep11_12_VeinSelection::HandleVeinSelected);
-	}
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->OnVeinPalpated.AddDynamic(
+        this, &AStep11_12_VeinSelection::HandleVeinPalpated);
+    Proc->OnVeinSelected.AddDynamic(
+        this, &AStep11_12_VeinSelection::HandleVeinSelected);
+  }
 }
 
-void AStep11_12_VeinSelection::Palpate(EVeinType Vein)
-{
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->PalpateVein(Vein, 0.8f);
-	}
+void AStep11_12_VeinSelection::Palpate(EVeinType Vein) {
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->PalpateVein(Vein, 0.8f);
+  }
 }
 
-void AStep11_12_VeinSelection::ChooseVein(EVeinType Vein)
-{
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		if (!bHasPalpated)
-		{
-			Proc->LogClinicalError(11, EClinicalStepCriticality::EC,
-				TEXT("Seleção da veia sem palpação prévia"),
-				TEXT("A palpação é mandatória para avaliar profundidade, calibre e elasticidade da veia, não apenas a inspeção visual."));
-		}
-		Proc->SelectVein(Vein);
-	}
+void AStep11_12_VeinSelection::ChooseVein(EVeinType Vein) {
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    if (!bHasPalpated) {
+      Proc->LogClinicalError(
+          11, EClinicalStepCriticality::EC,
+          TEXT("Seleção da veia sem palpação prévia"),
+          TEXT("A palpação é mandatória para avaliar profundidade, calibre e "
+               "elasticidade da veia, não apenas a inspeção visual."));
+    }
+    Proc->SelectVein(Vein);
+  }
 }
 
-void AStep11_12_VeinSelection::HandleVeinPalpated(EVeinType Vein, float Turgor)
-{
-	bHasPalpated = true;
+void AStep11_12_VeinSelection::HandleVeinPalpated(EVeinType Vein,
+                                                  float Turgor) {
+  bHasPalpated = true;
 }
 
-void AStep11_12_VeinSelection::HandleVeinSelected(EVeinType Vein, bool bIsOptimal, const FString& Feedback)
-{
-	FinishStep();
+void AStep11_12_VeinSelection::HandleVeinSelected(EVeinType Vein,
+                                                  bool bIsOptimal,
+                                                  const FString &Feedback) {
+  FinishStep();
 }
 
 // ============================================================================
 // ETAPA 13: REMOVER O TORNIQUETE (EC)
 // ============================================================================
 
-AStep13_ReleaseTourniquet::AStep13_ReleaseTourniquet()
-{
-	StepNumber = 13;
-	StepTitle = TEXT("Remover o torniquete após a seleção da veia");
-	Criticality = EClinicalStepCriticality::EC;
+AStep13_ReleaseTourniquet::AStep13_ReleaseTourniquet() {
+  StepNumber = 13;
+  StepTitle = TEXT("Remover o torniquete após a seleção da veia");
+  Criticality = EClinicalStepCriticality::EC;
 }
 
-void AStep13_ReleaseTourniquet::BeginPlay()
-{
-	Super::BeginPlay();
+void AStep13_ReleaseTourniquet::BeginPlay() {
+  Super::BeginPlay();
 
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->OnTourniquetChanged.AddDynamic(this, &AStep13_ReleaseTourniquet::HandleTourniquetChanged);
-	}
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->OnTourniquetChanged.AddDynamic(
+        this, &AStep13_ReleaseTourniquet::HandleTourniquetChanged);
+  }
 }
 
-void AStep13_ReleaseTourniquet::Release()
-{
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->ReleaseTourniquet();
-	}
+void AStep13_ReleaseTourniquet::Release() {
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->ReleaseTourniquet();
+  }
 }
 
-void AStep13_ReleaseTourniquet::HandleTourniquetChanged(ETourniquetState NewState, float Duration)
-{
-	if (NewState == ETourniquetState::Released)
-	{
-		FinishStep();
-	}
+void AStep13_ReleaseTourniquet::HandleTourniquetChanged(
+    ETourniquetState NewState, float Duration) {
+  if (NewState == ETourniquetState::Released) {
+    FinishStep();
+  }
 }
 
 // ============================================================================
 // ETAPAS 15 & 16: REUNIR MATERIAIS NA BANDEJA (MC)
 // ============================================================================
 
-AStep15_16_GatherTrayMaterials::AStep15_16_GatherTrayMaterials()
-{
-	StepNumber = 16;
-	StepTitle = TEXT("Higienizar as mãos e reunir todo o material necessário na bandeja");
-	Criticality = EClinicalStepCriticality::MC;
+AStep15_16_GatherTrayMaterials::AStep15_16_GatherTrayMaterials() {
+  StepNumber = 16;
+  StepTitle =
+      TEXT("Higienizar as mãos e reunir todo o material necessário na bandeja");
+  Criticality = EClinicalStepCriticality::MC;
 }
 
-void AStep15_16_GatherTrayMaterials::BeginPlay()
-{
-	Super::BeginPlay();
+void AStep15_16_GatherTrayMaterials::BeginPlay() {
+  Super::BeginPlay();
 
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->OnTrayMaterialUpdated.AddDynamic(this, &AStep15_16_GatherTrayMaterials::HandleTrayUpdated);
-		if (Proc->IsTrayComplete())
-		{
-			FinishStep();
-		}
-	}
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->OnTrayMaterialUpdated.AddDynamic(
+        this, &AStep15_16_GatherTrayMaterials::HandleTrayUpdated);
+    if (Proc->IsTrayComplete()) {
+      FinishStep();
+    }
+  }
 }
 
-void AStep15_16_GatherTrayMaterials::PlaceItemOnTray(EClinicalMaterialItem Item)
-{
-	if (UPatientProcedureComponent* Proc = GetPatientProcedure())
-	{
-		Proc->AddMaterialToTray(Item);
-	}
+void AStep15_16_GatherTrayMaterials::PlaceItemOnTray(
+    EClinicalMaterialItem Item) {
+  if (UPatientProcedureComponent *Proc = GetPatientProcedure()) {
+    Proc->AddMaterialToTray(Item);
+  }
 }
 
-void AStep15_16_GatherTrayMaterials::HandleTrayUpdated(EClinicalMaterialItem Item, bool bComplete)
-{
-	if (bComplete)
-	{
-		FinishStep();
-	}
+void AStep15_16_GatherTrayMaterials::HandleTrayUpdated(
+    EClinicalMaterialItem Item, bool bComplete) {
+  if (bComplete) {
+    FinishStep();
+  }
 }
 
 // ============================================================================
 // ALVO INTERATIVO VR (BOLHA DE AÇÃO COM BILLBOARD 3D PARA ETAPAS)
 // ============================================================================
 
-AProcedureInteractiveTarget::AProcedureInteractiveTarget()
-{
-	PrimaryActorTick.bCanEverTick = true;
+AProcedureInteractiveTarget::AProcedureInteractiveTarget() {
+  PrimaryActorTick.bCanEverTick = true;
 
-	TargetRoot = CreateDefaultSubobject<USceneComponent>(TEXT("TargetRoot"));
-	RootComponent = TargetRoot;
+  TargetRoot = CreateDefaultSubobject<USceneComponent>(TEXT("TargetRoot"));
+  RootComponent = TargetRoot;
 
-	OverlapSphere = CreateDefaultSubobject<USphereComponent>(TEXT("OverlapSphere"));
-	OverlapSphere->SetupAttachment(TargetRoot);
-	OverlapSphere->SetSphereRadius(22.0f);
-	OverlapSphere->SetCollisionProfileName(TEXT("OverlapAllDynamic"));
-	OverlapSphere->SetGenerateOverlapEvents(true);
+  OverlapSphere =
+      CreateDefaultSubobject<USphereComponent>(TEXT("OverlapSphere"));
+  OverlapSphere->SetupAttachment(TargetRoot);
+  OverlapSphere->SetSphereRadius(18.0f);
+  OverlapSphere->SetCollisionProfileName(TEXT("OverlapAllDynamic"));
+  OverlapSphere->SetGenerateOverlapEvents(true);
 
-	BubbleMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BubbleMesh"));
-	BubbleMesh->SetupAttachment(TargetRoot);
-	BubbleMesh->SetCollisionProfileName(TEXT("NoCollision"));
-	BubbleMesh->SetRelativeScale3D(FVector(0.35f, 0.35f, 0.35f));
+  BubbleMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BubbleMesh"));
+  BubbleMesh->SetupAttachment(TargetRoot);
+  BubbleMesh->SetCollisionProfileName(TEXT("NoCollision"));
+  BubbleMesh->SetRelativeScale3D(FVector(0.32f, 0.32f, 0.32f));
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMeshFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	if (SphereMeshFinder.Succeeded())
-	{
-		BubbleMesh->SetStaticMesh(SphereMeshFinder.Object);
-	}
+  static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMeshFinder(
+      TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+  if (SphereMeshFinder.Succeeded()) {
+    BubbleMesh->SetStaticMesh(SphereMeshFinder.Object);
+  }
 
-	TitleText = CreateDefaultSubobject<UTextRenderComponent>(TEXT("TitleText"));
-	TitleText->SetupAttachment(TargetRoot);
-	TitleText->SetRelativeLocation(FVector(0.0f, 0.0f, 26.0f));
-	TitleText->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
-	TitleText->SetWorldSize(9.0f);
-	TitleText->SetTextRenderColor(FColor(0, 229, 255)); // Ciano brilhante
-	TitleText->SetText(FText::FromString(TEXT("ETAPA 8 [CRÍTICA]")));
+  TitleText = CreateDefaultSubobject<UTextRenderComponent>(TEXT("TitleText"));
+  TitleText->SetupAttachment(TargetRoot);
+  TitleText->SetRelativeLocation(FVector(0.0f, 0.0f, 28.0f));
+  TitleText->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
+  TitleText->SetWorldSize(8.5f);
+  TitleText->SetTextRenderColor(FColor(0, 229, 255)); // Ciano brilhante
+  TitleText->SetText(FText::FromString(TEXT("ETAPA 8 [CRÍTICA]")));
 
-	DescriptionText = CreateDefaultSubobject<UTextRenderComponent>(TEXT("DescriptionText"));
-	DescriptionText->SetupAttachment(TargetRoot);
-	DescriptionText->SetRelativeLocation(FVector(0.0f, 0.0f, 15.0f));
-	DescriptionText->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
-	DescriptionText->SetWorldSize(7.0f);
-	DescriptionText->SetTextRenderColor(FColor::White);
-	DescriptionText->SetText(FText::FromString(TEXT("Toque para posicionar o braço na calha")));
+  DescriptionText =
+      CreateDefaultSubobject<UTextRenderComponent>(TEXT("DescriptionText"));
+  DescriptionText->SetupAttachment(TargetRoot);
+  DescriptionText->SetRelativeLocation(FVector(0.0f, 0.0f, 18.0f));
+  DescriptionText->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
+  DescriptionText->SetWorldSize(6.2f);
+  DescriptionText->SetTextRenderColor(FColor::White);
+  DescriptionText->SetText(
+      FText::FromString(TEXT("Toque na bolha para posicionar o braço na calha")));
 }
 
-void AProcedureInteractiveTarget::BeginPlay()
-{
-	Super::BeginPlay();
-	BaseLocation = GetActorLocation();
-	RunningTime = 0.0f;
-	ActivationGracePeriod = 1.0f; // 1 segundo de imunidade contra colisões espúrias na criação
-	bHasInteracted = false;
+void AProcedureInteractiveTarget::BeginPlay() {
+  Super::BeginPlay();
+  BaseLocation = GetActorLocation();
+  RunningTime = 0.0f;
+  ActivationGracePeriod = 0.8f;
+  bHasInteracted = false;
 
-	if (OverlapSphere)
-	{
-		OverlapSphere->OnComponentBeginOverlap.AddDynamic(this, &AProcedureInteractiveTarget::HandleOverlap);
-	}
+  if (OverlapSphere) {
+    OverlapSphere->OnComponentBeginOverlap.AddDynamic(
+        this, &AProcedureInteractiveTarget::HandleOverlap);
+  }
 
-	if (BubbleMesh)
-	{
-		UMaterialInstanceDynamic* DynMat = BubbleMesh->CreateAndSetMaterialInstanceDynamic(0);
-		if (DynMat)
-		{
-			DynMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.0f, 0.75f, 1.0f, 0.75f));
-			DynMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.0f, 0.75f, 1.0f, 0.75f));
-			DynMat->SetScalarParameterValue(TEXT("Opacity"), 0.75f);
-		}
-	}
+  // Instancia a bolha azul translúcida nativa do jogo (BP_ActionBubble)
+  SpawnNativeActionBubble();
+
+  // Fallback visual caso BP_ActionBubble não esteja disponível
+  if (!bSpawnedNativeBubble && BubbleMesh) {
+    if (UMaterialInterface *TransMat = LoadObject<UMaterialInterface>(
+            nullptr,
+            TEXT("/Engine/VREditor/TransformGizmo/TransformGizmoMaterial.TransformGizmoMaterial"))) {
+      UMaterialInstanceDynamic *DynMat =
+          UMaterialInstanceDynamic::Create(TransMat, this);
+      if (DynMat) {
+        DynMat->SetVectorParameterValue(TEXT("GizmoColor"),
+                                        FLinearColor(0.0f, 0.66f, 1.0f, 0.7f));
+        BubbleMesh->SetMaterial(0, DynMat);
+      }
+    }
+  }
 }
 
-void AProcedureInteractiveTarget::Tick(float DeltaTime)
-{
-	Super::Tick(DeltaTime);
-
-	RunningTime += DeltaTime;
-
-	if (ActivationGracePeriod > 0.0f)
-	{
-		ActivationGracePeriod -= DeltaTime;
-	}
-
-	// Flutuação vertical e pulsação suave
-	const float BobOffset = FMath::Sin(RunningTime * 2.5f) * 2.5f;
-	SetActorLocation(BaseLocation + FVector(0.0f, 0.0f, BobOffset));
-
-	if (BubbleMesh)
-	{
-		const float ScalePulse = 0.35f * (1.0f + 0.08f * FMath::Sin(RunningTime * 4.0f));
-		BubbleMesh->SetRelativeScale3D(FVector(ScalePulse));
-	}
-
-	// Billboarding para a câmera do jogador (HMD)
-	APlayerCameraManager* CamMgr = UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0);
-	if (CamMgr)
-	{
-		FVector CamLoc = CamMgr->GetCameraLocation();
-		FRotator LookRot = (CamLoc - GetActorLocation()).Rotation();
-		LookRot.Pitch = 0.0f;
-		LookRot.Roll = 0.0f;
-		if (TitleText) TitleText->SetWorldRotation(LookRot);
-		if (DescriptionText) DescriptionText->SetWorldRotation(LookRot);
-	}
+void AProcedureInteractiveTarget::EndPlay(
+    const EEndPlayReason::Type EndPlayReason) {
+  if (SpawnedActionBubble && IsValid(SpawnedActionBubble)) {
+    SpawnedActionBubble->Destroy();
+    SpawnedActionBubble = nullptr;
+  }
+  Super::EndPlay(EndPlayReason);
 }
 
-void AProcedureInteractiveTarget::HandleOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
-                                               UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep,
-                                               const FHitResult& SweepResult)
-{
-	if (ActivationGracePeriod > 0.0f || bHasInteracted || !OtherActor || OtherActor == this)
-	{
-		return;
-	}
+void AProcedureInteractiveTarget::SpawnNativeActionBubble() {
+  UWorld *World = GetWorld();
+  if (!World || StepNumber == 99) {
+    if (BubbleMesh) {
+      BubbleMesh->SetVisibility(false);
+    }
+    return;
+  }
 
-	// Só aceita colisão do jogador ou de suas mãos / controles VR
-	bool bIsPlayerOrHand = false;
-	APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
-	if (OtherActor == PlayerPawn)
-	{
-		bIsPlayerOrHand = true;
-	}
+  UClass *ActionBubbleClass = LoadClass<AActor>(
+      nullptr,
+      TEXT("/Game/Blueprints/Stories/UI/BP_ActionBubble.BP_ActionBubble_C"));
+  if (!ActionBubbleClass) {
+    UE_LOG(LogTemp, Warning,
+           TEXT("ProcedureTarget: BP_ActionBubble_C não encontrado; usando "
+                "esfera fallback."));
+    return;
+  }
 
-	const FString CompName = OtherComp ? OtherComp->GetName().ToLower() : FString();
-	const FString ActorName = OtherActor->GetName().ToLower();
+  FActorSpawnParameters Params;
+  Params.SpawnCollisionHandlingOverride =
+      ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	if (CompName.Contains(TEXT("hand")) || CompName.Contains(TEXT("poke")) ||
-	    CompName.Contains(TEXT("grab")) || CompName.Contains(TEXT("controller")) ||
-	    CompName.Contains(TEXT("finger")) || CompName.Contains(TEXT("motion")) ||
-	    CompName.Contains(TEXT("sphere")) || CompName.Contains(TEXT("rig")) ||
-	    ActorName.Contains(TEXT("pawn")) || ActorName.Contains(TEXT("hand")) ||
-	    ActorName.Contains(TEXT("controller")) || ActorName.Contains(TEXT("vr")))
-	{
-		bIsPlayerOrHand = true;
-	}
+  AActor *Bubble = World->SpawnActor<AActor>(
+      ActionBubbleClass, BaseLocation, FRotator::ZeroRotator, Params);
+  if (!Bubble) {
+    return;
+  }
 
-	if (!bIsPlayerOrHand)
-	{
-		return;
-	}
+  SpawnedActionBubble = Bubble;
+  bSpawnedNativeBubble = true;
 
-	TriggerInteraction();
+  // Escala ergonômica (~30 cm) para caber perfeitamente sobre a calha/braço/bandeja
+  Bubble->SetActorScale3D(FVector(0.65f, 0.65f, 0.65f));
+
+  // Oculta a esfera opaca de fallback para exibir apenas a bolha azul nativa
+  if (BubbleMesh) {
+    BubbleMesh->SetVisibility(false);
+    BubbleMesh->SetHiddenInGame(true);
+  }
+
+  // Configura SetBubbleRight(true) na bolha nativa para ela ficar verde e estourar ao toque VR
+  if (UFunction *SetRightFunc =
+          Bubble->FindFunction(TEXT("SetBubbleRight"))) {
+    TArray<uint8> Parms;
+    Parms.SetNumZeroed(FMath::Max<int32>(1, SetRightFunc->ParmsSize));
+    for (TFieldIterator<FProperty> PropIt(SetRightFunc); PropIt; ++PropIt) {
+      if (FBoolProperty *BoolProp = CastField<FBoolProperty>(*PropIt)) {
+        if (PropIt->HasAnyPropertyFlags(CPF_Parm) &&
+            !PropIt->HasAnyPropertyFlags(CPF_ReturnParm)) {
+          BoolProp->SetPropertyValue_InContainer(Parms.GetData(), true);
+        }
+      }
+    }
+    Bubble->ProcessEvent(SetRightFunc,
+                         SetRightFunc->ParmsSize > 0 ? Parms.GetData() : nullptr);
+  }
+
+  // Vincula os Event Dispatchers da bolha nativa com segurança de assinatura
+  auto BindBubbleDispatcher = [this, Bubble](const TCHAR *DispatcherName) {
+    FMulticastDelegateProperty *DelProp = CastField<FMulticastDelegateProperty>(
+        Bubble->GetClass()->FindPropertyByName(DispatcherName));
+    if (!DelProp || !DelProp->SignatureFunction) {
+      return;
+    }
+
+    const int32 NumParms = DelProp->SignatureFunction->NumParms;
+    FScriptDelegate ScriptDel;
+    if (NumParms == 0) {
+      ScriptDel.BindUFunction(
+          this, FName(TEXT("HandleNativeBubbleEventNoArgs")));
+    } else if (NumParms == 1) {
+      FProperty *FirstProp =
+          CastField<FProperty>(DelProp->SignatureFunction->ChildProperties);
+      if (CastField<FIntProperty>(FirstProp)) {
+        ScriptDel.BindUFunction(
+            this, FName(TEXT("HandleNativeBubbleEventInt")));
+      } else if (CastField<FObjectProperty>(FirstProp)) {
+        ScriptDel.BindUFunction(
+            this, FName(TEXT("HandleNativeBubbleEventActor")));
+      }
+    }
+
+    if (ScriptDel.IsBound()) {
+      DelProp->AddDelegate(ScriptDel, Bubble);
+    }
+  };
+
+  BindBubbleDispatcher(TEXT("OnBubbleDestroyed"));
+  BindBubbleDispatcher(TEXT("OnAnyHandTrigger"));
+  BindBubbleDispatcher(TEXT("OnLeftHandTrigger"));
+  BindBubbleDispatcher(TEXT("OnRightHandTrigger"));
+
+  UE_LOG(LogTemp, Warning,
+         TEXT("ProcedureTarget: BP_ActionBubble nativa (%s) instanciada com "
+              "sucesso em %s para a Etapa %d!"),
+         *Bubble->GetName(), *BaseLocation.ToString(), StepNumber);
 }
 
-void AProcedureInteractiveTarget::TriggerInteraction()
-{
-	if (bHasInteracted)
-	{
-		return;
-	}
-
-	bHasInteracted = true;
-	UE_LOG(LogTemp, Warning, TEXT("ProcedureTarget: Alvo da Etapa %d acionado pelo usuário!"), StepNumber);
-
-	OnTargetInteracted.Broadcast(StepNumber);
-	Destroy();
+void AProcedureInteractiveTarget::HandleNativeBubbleEventNoArgs() {
+  if (ActivationGracePeriod <= 0.0f) {
+    TriggerInteraction();
+  }
 }
 
-void AProcedureInteractiveTarget::SetupTarget(int32 InStepNumber, const FString& InTitle, const FString& InInstruction, const FVector& InWorldLocation)
-{
-	StepNumber = InStepNumber;
-	StepTitle = InTitle;
-	Instruction = InInstruction;
-	BaseLocation = InWorldLocation;
-	SetActorLocation(InWorldLocation);
+void AProcedureInteractiveTarget::HandleNativeBubbleEventInt(int32 BubbleIdx) {
+  if (ActivationGracePeriod <= 0.0f) {
+    TriggerInteraction();
+  }
+}
 
-	if (TitleText)
-	{
-		TitleText->SetText(FText::FromString(StepTitle));
-	}
-	if (DescriptionText)
-	{
-		DescriptionText->SetText(FText::FromString(Instruction));
-	}
+void AProcedureInteractiveTarget::HandleNativeBubbleEventActor(
+    AActor *BubbleActor) {
+  if (ActivationGracePeriod <= 0.0f) {
+    TriggerInteraction();
+  }
+}
+
+void AProcedureInteractiveTarget::Tick(float DeltaTime) {
+  Super::Tick(DeltaTime);
+
+  RunningTime += DeltaTime;
+
+  if (ActivationGracePeriod > 0.0f) {
+    ActivationGracePeriod -= DeltaTime;
+  }
+
+  // Se a bolha nativa estourou (destruída após ficar verde ao toque da mão VR),
+  // dispara imediatamente a conclusão da etapa!
+  if (bSpawnedNativeBubble && !bHasInteracted && RunningTime > 0.4f &&
+      !IsValid(SpawnedActionBubble)) {
+    TriggerInteraction();
+    return;
+  }
+
+  // Flutuação vertical suave sincronizada entre texto e bolha
+  const float BobOffset = FMath::Sin(RunningTime * 2.5f) * 2.0f;
+  const FVector FloatedLoc = BaseLocation + FVector(0.0f, 0.0f, BobOffset);
+  SetActorLocation(FloatedLoc);
+
+  if (SpawnedActionBubble && IsValid(SpawnedActionBubble)) {
+    SpawnedActionBubble->SetActorLocation(FloatedLoc);
+  } else if (BubbleMesh && BubbleMesh->IsVisible()) {
+    const float ScalePulse =
+        0.32f * (1.0f + 0.08f * FMath::Sin(RunningTime * 4.0f));
+    BubbleMesh->SetRelativeScale3D(FVector(ScalePulse));
+  }
+
+  // Billboarding para a câmera do jogador (VR HMD)
+  APlayerCameraManager *CamMgr =
+      UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0);
+  if (CamMgr) {
+    const FVector CamLoc = CamMgr->GetCameraLocation();
+    FRotator LookRot = (CamLoc - GetActorLocation()).Rotation();
+    LookRot.Pitch = 0.0f;
+    LookRot.Roll = 0.0f;
+    if (TitleText) {
+      TitleText->SetWorldRotation(LookRot);
+    }
+    if (DescriptionText) {
+      DescriptionText->SetWorldRotation(LookRot);
+    }
+  }
+}
+
+void AProcedureInteractiveTarget::HandleOverlap(
+    UPrimitiveComponent *OverlappedComponent, AActor *OtherActor,
+    UPrimitiveComponent *OtherComp, int32 OtherBodyIndex, bool bFromSweep,
+    const FHitResult &SweepResult) {
+  if (ActivationGracePeriod > 0.0f || bHasInteracted || !OtherActor ||
+      OtherActor == this || OtherActor == SpawnedActionBubble ||
+      StepNumber == 99) {
+    return;
+  }
+
+  // Se a bolha nativa BP_ActionBubble está ativa, ela já gerencia LeftHand/RightHand
+  // com feedback verde; aqui aceitamos estritamente componentes de mão/dedo VR
+  bool bIsVRHand = false;
+  if (OtherComp) {
+    if (OtherComp->ComponentHasTag(TEXT("LeftHand")) ||
+        OtherComp->ComponentHasTag(TEXT("RightHand"))) {
+      bIsVRHand = true;
+    } else {
+      const FString CompName = OtherComp->GetName().ToLower();
+      if (CompName.Contains(TEXT("handmesh")) ||
+          CompName.Contains(TEXT("poke"))) {
+        bIsVRHand = true;
+      }
+    }
+  }
+
+  if (!bIsVRHand) {
+    return;
+  }
+
+  TriggerInteraction();
+}
+
+void AProcedureInteractiveTarget::TriggerInteraction() {
+  if (bHasInteracted) {
+    return;
+  }
+
+  bHasInteracted = true;
+  UE_LOG(LogTemp, Warning,
+         TEXT("ProcedureTarget: Alvo da Etapa %d acionado pelo usuário!"),
+         StepNumber);
+
+  if (SpawnedActionBubble && IsValid(SpawnedActionBubble)) {
+    if (UFunction *SuccessFunc =
+            SpawnedActionBubble->FindFunction(TEXT("SetBubbleSuccess"))) {
+      SpawnedActionBubble->ProcessEvent(SuccessFunc, nullptr);
+    }
+    SpawnedActionBubble->Destroy();
+    SpawnedActionBubble = nullptr;
+  }
+
+  OnTargetInteracted.Broadcast(StepNumber);
+  Destroy();
+}
+
+void AProcedureInteractiveTarget::SetupTarget(int32 InStepNumber,
+                                              const FString &InTitle,
+                                              const FString &InInstruction,
+                                              const FVector &InWorldLocation) {
+  StepNumber = InStepNumber;
+  StepTitle = InTitle;
+  Instruction = InInstruction;
+  BaseLocation = InWorldLocation;
+  SetActorLocation(InWorldLocation);
+
+  if (StepNumber == 99 && SpawnedActionBubble && IsValid(SpawnedActionBubble)) {
+    SpawnedActionBubble->Destroy();
+    SpawnedActionBubble = nullptr;
+    bSpawnedNativeBubble = false;
+  } else if (SpawnedActionBubble && IsValid(SpawnedActionBubble)) {
+    SpawnedActionBubble->SetActorLocation(InWorldLocation);
+  }
+
+  if (TitleText) {
+    TitleText->SetText(FText::FromString(StepTitle));
+  }
+  if (DescriptionText) {
+    DescriptionText->SetText(FText::FromString(Instruction));
+  }
 }
 
 // ============================================================================
 // DIRETOR / ORQUESTRADOR DO FLUXO CLÍNICO APÓS O DIÁLOGO
 // ============================================================================
 
-AClinicalProcedureDirector::AClinicalProcedureDirector()
-{
-	PrimaryActorTick.bCanEverTick = true;
-	CurrentStepNumber = 0;
-	bProcedureStarted = false;
-	bProcedureCompleted = false;
-	DialogueCheckTimer = 0.0f;
-	TransitionTimer = 0.0f;
-	bWaitingForNextStep = false;
-	PendingStepNumber = 0;
+AClinicalProcedureDirector::AClinicalProcedureDirector() {
+  PrimaryActorTick.bCanEverTick = true;
+  CurrentStepNumber = 0;
+  bProcedureStarted = false;
+  bProcedureCompleted = false;
 }
 
-void AClinicalProcedureDirector::BeginPlay()
-{
-	Super::BeginPlay();
-	UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector iniciado no mundo. Monitorando fim do diálogo..."));
+void AClinicalProcedureDirector::BeginPlay() {
+  Super::BeginPlay();
+  TryBindSceneEvents();
+  UE_LOG(LogTemp, Warning,
+         TEXT("ClinicalProcedureDirector iniciado no mundo. Monitorando fim do "
+              "diálogo..."));
 }
 
-void AClinicalProcedureDirector::Tick(float DeltaTime)
-{
-	Super::Tick(DeltaTime);
+void AClinicalProcedureDirector::TryBindSceneEvents() {
+  UWorld *World = GetWorld();
+  if (!World) {
+    return;
+  }
 
-	// Se ainda não começou, monitora o término do diálogo
-	if (!bProcedureStarted)
-	{
-		CheckDialogueEndCondition(DeltaTime);
-	}
+  // 1. Vincula ao OnStoryTellerEnded do BP_Bubble_StoryTellerBase
+  if (!bBoundToStoryTeller) {
+    TArray<AActor *> AllActors;
+    UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(),
+                                          AllActors);
+    for (AActor *Act : AllActors) {
+      if (Act && Act->GetName().Contains(TEXT("StoryTeller"))) {
+        if (FMulticastDelegateProperty *EndDelProp =
+                CastField<FMulticastDelegateProperty>(
+                    Act->GetClass()->FindPropertyByName(
+                        TEXT("OnStoryTellerEnded")))) {
+          FScriptDelegate ScriptDel;
+          ScriptDel.BindUFunction(this, FName(TEXT("HandleStoryTellerEnded")));
+          EndDelProp->AddDelegate(ScriptDel, Act);
+          bBoundToStoryTeller = true;
+          UE_LOG(LogTemp, Warning,
+                 TEXT("ClinicalProcedureDirector: Vinculado diretamente ao "
+                      "OnStoryTellerEnded de '%s'!"),
+                 *Act->GetName());
+        }
+        break;
+      }
+    }
+  }
 
-	// Transição suave entre etapas com pequeno intervalo
-	if (bWaitingForNextStep)
-	{
-		TransitionTimer -= DeltaTime;
-		if (TransitionTimer <= 0.0f)
-		{
-			bWaitingForNextStep = false;
-			AdvanceToStep(PendingStepNumber);
-		}
-	}
+  // 2. Vincula aos delegates de fala do UPatientVoiceComponent
+  if (!bBoundToVoiceComponent) {
+    if (AActor *PatientActor = FindPatientActor()) {
+      UPatientVoiceComponent *VoiceComp =
+          PatientActor->FindComponentByClass<UPatientVoiceComponent>();
+      if (!VoiceComp) {
+        TArray<UChildActorComponent *> ChildComps;
+        PatientActor->GetComponents<UChildActorComponent>(ChildComps);
+        for (UChildActorComponent *Child : ChildComps) {
+          if (Child && Child->GetChildActor()) {
+            VoiceComp = Child->GetChildActor()
+                            ->FindComponentByClass<UPatientVoiceComponent>();
+            if (VoiceComp) {
+              break;
+            }
+          }
+        }
+      }
 
-	// Suporte a depuração no Editor (Teclas P ou N avançam a etapa)
-	APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
-	if (PC)
-	{
-		if (PC->WasInputKeyJustPressed(EKeys::P) || PC->WasInputKeyJustPressed(EKeys::N))
-		{
-			if (!bProcedureStarted)
-			{
-				StartProcedure();
-			}
-			else if (CurrentActiveTarget && IsValid(CurrentActiveTarget))
-			{
-				CurrentActiveTarget->TriggerInteraction();
-			}
-		}
-	}
+      if (VoiceComp) {
+        VoiceComp->OnSpeechStarted.AddUniqueDynamic(
+            this, &AClinicalProcedureDirector::HandlePatientSpeechStarted);
+        VoiceComp->OnSpeechFinished.AddUniqueDynamic(
+            this, &AClinicalProcedureDirector::HandlePatientSpeechFinished);
+        bBoundToVoiceComponent = true;
+        UE_LOG(LogTemp, Warning,
+               TEXT("ClinicalProcedureDirector: Vinculado aos eventos de voz "
+                    "do paciente com sucesso!"));
+      }
+    }
+  }
 }
 
-void AClinicalProcedureDirector::CheckDialogueEndCondition(float DeltaTime)
-{
-	if (bProcedureStarted)
-	{
-		return;
-	}
-
-	DialogueCheckTimer += DeltaTime;
-	if (DialogueCheckTimer < 0.35f)
-	{
-		return;
-	}
-	DialogueCheckTimer = 0.0f;
-
-	// 1. Procura o paciente e seu componente de voz
-	AActor* PatientActor = FindPatientActor();
-	UPatientVoiceComponent* VoiceComp = nullptr;
-	if (PatientActor)
-	{
-		VoiceComp = PatientActor->FindComponentByClass<UPatientVoiceComponent>();
-		if (!VoiceComp)
-		{
-			TArray<UChildActorComponent*> ChildComps;
-			PatientActor->GetComponents<UChildActorComponent>(ChildComps);
-			for (UChildActorComponent* Child : ChildComps)
-			{
-				if (Child && Child->GetChildActor())
-				{
-					VoiceComp = Child->GetChildActor()->FindComponentByClass<UPatientVoiceComponent>();
-					if (VoiceComp) break;
-				}
-			}
-		}
-	}
-
-	// 2. Busca o Storyteller no mundo
-	TArray<AActor*> AllActors;
-	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(), AllActors);
-
-	AActor* StoryTeller = nullptr;
-	for (AActor* Act : AllActors)
-	{
-		if (Act && Act->GetName().Contains(TEXT("StoryTeller")))
-		{
-			StoryTeller = Act;
-			break;
-		}
-	}
-
-	if (StoryTeller)
-	{
-		FIntProperty* IndexProp = CastField<FIntProperty>(StoryTeller->GetClass()->FindPropertyByName(TEXT("CurrentStoryIndex")));
-		FArrayProperty* ListProp = CastField<FArrayProperty>(StoryTeller->GetClass()->FindPropertyByName(TEXT("StoryList")));
-		FArrayProperty* BubblesProp = CastField<FArrayProperty>(StoryTeller->GetClass()->FindPropertyByName(TEXT("ActiveBubbles")));
-
-		if (IndexProp && ListProp)
-		{
-			int32 CurrentIndex = IndexProp->GetPropertyValue_InContainer(StoryTeller);
-			FScriptArrayHelper ListHelper(ListProp, ListProp->ContainerPtrToValuePtr<void>(StoryTeller));
-			int32 TotalStories = ListHelper.Num();
-
-			int32 NumActiveBubbles = 0;
-			if (BubblesProp)
-			{
-				FScriptArrayHelper BubbleHelper(BubblesProp, BubblesProp->ContainerPtrToValuePtr<void>(StoryTeller));
-				NumActiveBubbles = BubbleHelper.Num();
-			}
-
-			// O Storyteller original possui 2 histórias (Índice 0: pia, Índice 1: diálogo).
-			// O diálogo SÓ TERMINA quando CurrentIndex >= TotalStories (ou seja, CurrentIndex >= 2)!
-			const bool bStoryTellerFinished = (CurrentIndex >= TotalStories && TotalStories > 0 && NumActiveBubbles == 0);
-
-			// O paciente não pode estar falando no momento
-			const bool bIsSpeaking = (VoiceComp && VoiceComp->IsSpeaking());
-
-			// Verifica se o paciente já falou alguma das falas do diálogo
-			bool bHasSpokenDialogue = false;
-			if (VoiceComp)
-			{
-				const FString CurLine = VoiceComp->GetCurrentLine().ToString();
-				if (CurLine.Contains(TEXT("P1")) || CurLine.Contains(TEXT("P2")) ||
-				    CurLine.Contains(TEXT("P3")) || CurLine.Contains(TEXT("P4")) ||
-				    CurLine.Contains(TEXT("P5")) || CurLine.Contains(TEXT("P6")))
-				{
-					bHasSpokenDialogue = true;
-				}
-			}
-
-			// Verifica se há algum quiz na tela
-			bool bQuizActive = false;
-			for (AActor* Act : AllActors)
-			{
-				if (Act && Act->GetName().Contains(TEXT("Quiz")))
-				{
-					bQuizActive = true;
-					break;
-				}
-			}
-
-			// Condição real: O Storyteller concluiu todas as histórias (CurrentIndex >= 2),
-			// o paciente terminou todas as falas (!bIsSpeaking) e não há quiz ativo na tela.
-			if (bStoryTellerFinished && !bIsSpeaking && !bQuizActive && StoryTeller->GetGameTimeSinceCreation() > 15.0f)
-			{
-				UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Diálogo concluído e falas do paciente encerradas com sucesso! Iniciando Etapa 8..."));
-				StartProcedure();
-			}
-			else if (bHasSpokenDialogue && !bIsSpeaking && !bQuizActive && NumActiveBubbles == 0 && CurrentIndex >= 1 && StoryTeller->GetGameTimeSinceCreation() > 25.0f)
-			{
-				// Fallback caso o Storyteller fique em índice 1 mas todas as falas e o quiz tenham terminado
-				UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Diálogo finalizado via falas concluídas! Iniciando Etapa 8..."));
-				StartProcedure();
-			}
-		}
-	}
+void AClinicalProcedureDirector::HandleStoryTellerEnded() {
+  bStoryTellerEndedReceived = true;
+  bDialogueStoryFinished = true;
+  UE_LOG(LogTemp, Warning,
+         TEXT("ClinicalProcedureDirector: Evento OnStoryTellerEnded recebido! "
+              "Aguardando término da última fala do paciente para iniciar a "
+              "Etapa 8..."));
 }
 
-void AClinicalProcedureDirector::StartProcedure()
-{
-	if (bProcedureStarted)
-	{
-		return;
-	}
-
-	bProcedureStarted = true;
-	UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: === INICIANDO PROCEDIMENTO CLÍNICO DE COLETA ==="));
-
-	// Inicia imediatamente pela Etapa 8: Posicionamento do braço na calha
-	AdvanceToStep(8);
+void AClinicalProcedureDirector::HandlePatientSpeechStarted(
+    FName LineId, const FText &LineText) {
+  const FString LineStr = LineId.ToString();
+  if (LineStr.StartsWith(TEXT("P1")) || LineStr.StartsWith(TEXT("P2")) ||
+      LineStr.StartsWith(TEXT("P3")) || LineStr.StartsWith(TEXT("P4")) ||
+      LineStr.StartsWith(TEXT("P5")) || LineStr.StartsWith(TEXT("P6"))) {
+    bPatientSpokeDialogue = true;
+    bDialogueWasOpened = true;
+  }
 }
 
-void AClinicalProcedureDirector::AdvanceToStep(int32 NextStepNumber)
-{
-	CurrentStepNumber = NextStepNumber;
-
-	if (CurrentActiveTarget && IsValid(CurrentActiveTarget))
-	{
-		CurrentActiveTarget->Destroy();
-		CurrentActiveTarget = nullptr;
-	}
-
-	SpawnTargetForCurrentStep();
+void AClinicalProcedureDirector::HandlePatientSpeechFinished(FName LineId) {
+  UE_LOG(LogTemp, Log,
+         TEXT("ClinicalProcedureDirector: Fala '%s' encerrada pelo paciente."),
+         *LineId.ToString());
 }
 
-void AClinicalProcedureDirector::SpawnTargetForCurrentStep()
-{
-	FString Title;
-	FString Instruction;
+void AClinicalProcedureDirector::Tick(float DeltaTime) {
+  Super::Tick(DeltaTime);
 
-	switch (CurrentStepNumber)
-	{
-	case 8:
-		Title = TEXT("ETAPA 8 [CRÍTICA]");
-		Instruction = TEXT("Posicione o braço do paciente na calha com a palma para cima");
-		break;
-	case 9:
-		Title = TEXT("ETAPA 9 [CRÍTICA]");
-		Instruction = TEXT("Arregace a manga do casaco para expor a fossa antecubital");
-		break;
-	case 15:
-	case 16:
-		Title = TEXT("ETAPAS 15 & 16 [MUITO CRÍTICA]");
-		Instruction = TEXT("Organize e confira a bandeja com os materiais de venopunção");
-		break;
-	case 10:
-		Title = TEXT("ETAPA 10 [EXTREMAMENTE CRÍTICA]");
-		Instruction = TEXT("Aplique o garrote 7 a 10 cm acima com as pontas viradas para cima");
-		break;
-	case 11:
-	case 12:
-		Title = TEXT("ETAPAS 11 & 12 [MUITO CRÍTICA]");
-		Instruction = TEXT("Palpe a fossa cubital e selecione a Veia Mediana Cubital");
-		break;
-	case 13:
-		Title = TEXT("ETAPA 13 [MUITO CRÍTICA]");
-		Instruction = TEXT("Solte o garrote para evitar estase e hemoconcentração");
-		break;
-	case 99:
-		Title = TEXT("PARABÉNS! FASE DE PREPARAÇÃO CONCLUÍDA");
-		Instruction = TEXT("Conformidade de 100% com o protocolo EERP-USP!");
-		break;
-	default:
-		return;
-	}
+  if (!bBoundToStoryTeller || !bBoundToVoiceComponent) {
+    TryBindSceneEvents();
+  }
 
-	const FVector TargetLoc = CalculateTargetLocationForStep(CurrentStepNumber);
+  if (!bProcedureStarted) {
+    CheckDialogueEndCondition(DeltaTime);
+  }
 
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+  if (bWaitingForNextStep) {
+    TransitionTimer -= DeltaTime;
+    if (TransitionTimer <= 0.0f) {
+      bWaitingForNextStep = false;
+      AdvanceToStep(PendingStepNumber);
+    }
+  }
 
-	CurrentActiveTarget = GetWorld()->SpawnActor<AProcedureInteractiveTarget>(
-		AProcedureInteractiveTarget::StaticClass(), TargetLoc, FRotator::ZeroRotator, SpawnParams);
-
-	if (CurrentActiveTarget)
-	{
-		CurrentActiveTarget->OnTargetInteracted.AddDynamic(this, &AClinicalProcedureDirector::HandleTargetInteracted);
-		CurrentActiveTarget->SetupTarget(CurrentStepNumber, Title, Instruction, TargetLoc);
-	}
-
-	OnStepChanged.Broadcast(CurrentStepNumber, Title);
-	UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Alvo gerado com sucesso para Etapa %d em %s"),
-		CurrentStepNumber, *TargetLoc.ToString());
+  // Suporte a depuração rápida no teclado (Teclas P ou N iniciam/avançam a etapa)
+  if (APlayerController *PC =
+          UGameplayStatics::GetPlayerController(GetWorld(), 0)) {
+    if (PC->WasInputKeyJustPressed(EKeys::P) ||
+        PC->WasInputKeyJustPressed(EKeys::N)) {
+      if (!bProcedureStarted) {
+        StartProcedure();
+      } else if (CurrentActiveTarget && IsValid(CurrentActiveTarget)) {
+        CurrentActiveTarget->TriggerInteraction();
+      }
+    }
+  }
 }
 
-FVector AClinicalProcedureDirector::CalculateTargetLocationForStep(int32 StepNum)
-{
-	AActor* Patient = FindPatientActor();
-	USkeletalMeshComponent* BodyMesh = nullptr;
+void AClinicalProcedureDirector::CheckDialogueEndCondition(float DeltaTime) {
+  if (bProcedureStarted) {
+    return;
+  }
 
-	if (Patient)
-	{
-		TArray<USkeletalMeshComponent*> Skels;
-		Patient->GetComponents<USkeletalMeshComponent>(Skels);
-		for (USkeletalMeshComponent* Skel : Skels)
-		{
-			if (Skel && Skel->GetName().ToLower().Contains(TEXT("body")))
-			{
-				BodyMesh = Skel;
-				break;
-			}
-		}
+  // Localiza componente de voz para verificar se o paciente ainda está falando
+  AActor *PatientActor = FindPatientActor();
+  UPatientVoiceComponent *VoiceComp = nullptr;
+  if (PatientActor) {
+    VoiceComp = PatientActor->FindComponentByClass<UPatientVoiceComponent>();
+    if (!VoiceComp) {
+      TArray<UChildActorComponent *> ChildComps;
+      PatientActor->GetComponents<UChildActorComponent>(ChildComps);
+      for (UChildActorComponent *Child : ChildComps) {
+        if (Child && Child->GetChildActor()) {
+          VoiceComp = Child->GetChildActor()
+                          ->FindComponentByClass<UPatientVoiceComponent>();
+          if (VoiceComp) {
+            break;
+          }
+        }
+      }
+    }
+  }
 
-		if (!BodyMesh)
-		{
-			TArray<UChildActorComponent*> ChildComps;
-			Patient->GetComponents<UChildActorComponent>(ChildComps);
-			for (UChildActorComponent* Child : ChildComps)
-			{
-				if (Child && Child->GetChildActor())
-				{
-					TArray<USkeletalMeshComponent*> ChildSkels;
-					Child->GetChildActor()->GetComponents<USkeletalMeshComponent>(ChildSkels);
-					for (USkeletalMeshComponent* Skel : ChildSkels)
-					{
-						if (Skel && Skel->GetName().ToLower().Contains(TEXT("body")))
-						{
-							BodyMesh = Skel;
-							break;
-						}
-					}
-					if (BodyMesh) break;
-				}
-			}
-		}
-	}
+  const bool bIsSpeakingNow = (VoiceComp && VoiceComp->IsSpeaking());
 
-	// 1. Etapa 8: Calha de apoio do braço direito
-	if (StepNum == 8)
-	{
-		if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("lowerarm_r")))
-		{
-			return BodyMesh->GetSocketLocation(TEXT("lowerarm_r")) + FVector(0.0f, 22.0f, 12.0f);
-		}
-		if (Patient)
-		{
-			return Patient->GetActorLocation() + FVector(20.0f, 35.0f, 65.0f);
-		}
-		return FVector(10.0f, 35.0f, 75.0f);
-	}
+  // Se já sabemos que o diálogo encerrou, apenas aguarda o paciente terminar o áudio atual + 0.6s
+  if (bDialogueStoryFinished) {
+    if (!bIsSpeakingNow) {
+      PostSpeechSettleTimer += DeltaTime;
+      if (PostSpeechSettleTimer >= 0.6f) {
+        UE_LOG(LogTemp, Warning,
+               TEXT("ClinicalProcedureDirector: Todas as falas do paciente "
+                    "terminaram! Gerando bolha da Etapa 8..."));
+        StartProcedure();
+      }
+    } else {
+      PostSpeechSettleTimer = 0.0f;
+    }
+    return;
+  }
 
-	// 2. Etapa 9: Manga do antebraço direito
-	if (StepNum == 9)
-	{
-		if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("lowerarm_r")))
-		{
-			return BodyMesh->GetSocketLocation(TEXT("lowerarm_r")) + FVector(0.0f, 6.0f, 10.0f);
-		}
-		if (Patient)
-		{
-			return Patient->GetActorLocation() + FVector(20.0f, 25.0f, 68.0f);
-		}
-		return FVector(10.0f, 25.0f, 75.0f);
-	}
+  DialogueCheckTimer += DeltaTime;
+  if (DialogueCheckTimer < 0.25f) {
+    return;
+  }
+  DialogueCheckTimer = 0.0f;
 
-	// 3. Etapas 15 & 16: Bandeja de materiais
-	if (StepNum == 15 || StepNum == 16)
-	{
-		TArray<AActor*> TrayAnchors;
-		UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("Tray"), TrayAnchors);
-		if (TrayAnchors.Num() == 0)
-		{
-			UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("bandeja"), TrayAnchors);
-		}
-		for (AActor* Act : TrayAnchors)
-		{
-			if (Act) return Act->GetActorLocation() + FVector(0.0f, 0.0f, 15.0f);
-		}
+  TArray<AActor *> AllActors;
+  UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(),
+                                        AllActors);
 
-		TArray<AActor*> AllActors;
-		UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(), AllActors);
-		for (AActor* Act : AllActors)
-		{
-			if (Act && (Act->GetName().Contains(TEXT("Anchor_Tray")) || Act->GetName().Contains(TEXT("Tray"))))
-			{
-				return Act->GetActorLocation() + FVector(0.0f, 0.0f, 15.0f);
-			}
-		}
+  bool bDialogueStepActorExists = false;
+  bool bDialogueWidgetVisible = false;
+  AActor *StoryTeller = nullptr;
 
-		if (Patient)
-		{
-			return Patient->GetActorLocation() + FVector(45.0f, 40.0f, 65.0f);
-		}
-		return FVector(35.0f, 45.0f, 75.0f);
-	}
+  for (AActor *Act : AllActors) {
+    if (!Act) {
+      continue;
+    }
+    const FString ActName = Act->GetName();
+    const FString ClassName = Act->GetClass()->GetName();
 
-	// 4. Etapas 10 & 13: Garrote (Braço superior, 7 a 10 cm acima da fossa cubital)
-	if (StepNum == 10 || StepNum == 13)
-	{
-		if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("upperarm_r")) && BodyMesh->DoesSocketExist(TEXT("lowerarm_r")))
-		{
-			FVector UpLoc = BodyMesh->GetSocketLocation(TEXT("upperarm_r"));
-			FVector LowLoc = BodyMesh->GetSocketLocation(TEXT("lowerarm_r"));
-			return (UpLoc * 0.40f + LowLoc * 0.60f) + FVector(0.0f, 0.0f, 8.0f);
-		}
-		if (Patient)
-		{
-			return Patient->GetActorLocation() + FVector(10.0f, 22.0f, 82.0f);
-		}
-		return FVector(10.0f, 22.0f, 85.0f);
-	}
+    if (ActName.Contains(TEXT("StoryTeller"))) {
+      StoryTeller = Act;
+    }
+    if (ClassName.Contains(TEXT("BP_Dialogue_Step"))) {
+      bDialogueStepActorExists = true;
+      bDialogueWasOpened = true;
+    }
+    if (ClassName.Contains(TEXT("BP_Dialogue_Widget_Manager")) ||
+        ActName.Contains(TEXT("DialogueWidget"))) {
+      if (!Act->IsHidden()) {
+        TArray<UWidgetComponent *> WidgetComps;
+        Act->GetComponents<UWidgetComponent>(WidgetComps);
+        for (UWidgetComponent *WC : WidgetComps) {
+          if (WC && WC->IsVisible()) {
+            bDialogueWidgetVisible = true;
+            bDialogueWasOpened = true;
+          }
+        }
+      }
+    }
+  }
 
-	// 5. Etapas 11 & 12: Fossa antecubital (Veia Mediana Cubital)
-	if (StepNum == 11 || StepNum == 12)
-	{
-		if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("lowerarm_r")))
-		{
-			return BodyMesh->GetSocketLocation(TEXT("lowerarm_r")) + FVector(4.0f, -2.0f, 6.0f);
-		}
-		if (Patient)
-		{
-			return Patient->GetActorLocation() + FVector(18.0f, 28.0f, 70.0f);
-		}
-		return FVector(18.0f, 28.0f, 75.0f);
-	}
+  // Fallback determinístico 1: O diálogo foi aberto (BP_Dialogue_Step existiu ou paciente falou)
+  // e agora tanto o BP_Dialogue_Step foi destruído quanto o Widget de Quiz foi ocultado!
+  if (bDialogueWasOpened && !bDialogueStepActorExists &&
+      !bDialogueWidgetVisible) {
+    bDialogueStoryFinished = true;
+    PostSpeechSettleTimer = 0.0f;
+    UE_LOG(LogTemp, Warning,
+           TEXT("ClinicalProcedureDirector: Fechamento de BP_Dialogue_Step e "
+                "Widget de Quiz detectado! Aguardando fim da voz..."));
+    return;
+  }
 
-	// Conclusão: Em frente ao peito do paciente
-	if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("spine_03")))
-	{
-		return BodyMesh->GetSocketLocation(TEXT("spine_03")) + FVector(45.0f, 0.0f, 10.0f);
-	}
-	if (Patient)
-	{
-		return Patient->GetActorLocation() + FVector(40.0f, 0.0f, 80.0f);
-	}
-	return FVector(40.0f, 0.0f, 90.0f);
+  // Fallback determinístico 2: Inspeciona CurrentStoryObject do StoryTeller
+  if (StoryTeller && bPatientSpokeDialogue) {
+    FIntProperty *IndexProp = CastField<FIntProperty>(
+        StoryTeller->GetClass()->FindPropertyByName(TEXT("CurrentStoryIndex")));
+    FObjectProperty *StoryObjProp = CastField<FObjectProperty>(
+        StoryTeller->GetClass()->FindPropertyByName(TEXT("CurrentStoryObject")));
+    if (IndexProp && StoryObjProp) {
+      const int32 CurrentIndex =
+          IndexProp->GetPropertyValue_InContainer(StoryTeller);
+      UObject *ActiveStoryObj =
+          StoryObjProp->GetObjectPropertyValue_InContainer(StoryTeller);
+      if (CurrentIndex >= 1 && !IsValid(ActiveStoryObj) &&
+          !bDialogueStepActorExists && !bDialogueWidgetVisible) {
+        bDialogueStoryFinished = true;
+        PostSpeechSettleTimer = 0.0f;
+        UE_LOG(LogTemp, Warning,
+               TEXT("ClinicalProcedureDirector: CurrentStoryObject encerrado "
+                    "após diálogo! Aguardando fim da voz..."));
+      }
+    }
+  }
 }
 
-void AClinicalProcedureDirector::HandleTargetInteracted(int32 StepNumber)
-{
-	UPatientProcedureComponent* ProcComp = GetProcedureComponent();
+void AClinicalProcedureDirector::StartProcedure() {
+  if (bProcedureStarted) {
+    return;
+  }
 
-	switch (StepNumber)
-	{
-	case 8: // Posicionamento do braço na calha
-		if (ProcComp)
-		{
-			ProcComp->SetArmInCollectionPose(true);
-		}
-		UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Etapa 8 concluída! Braço supinado na calha."));
-		bWaitingForNextStep = true;
-		TransitionTimer = 1.2f;
-		PendingStepNumber = 9;
-		break;
+  bProcedureStarted = true;
+  UE_LOG(LogTemp, Warning,
+         TEXT("ClinicalProcedureDirector: === INICIANDO PROCEDIMENTO CLÍNICO "
+              "DE COLETA (ETAPA 8) ==="));
 
-	case 9: // Arregaçar manga / expor fossa cubital
-		if (ProcComp)
-		{
-			ProcComp->ExposeRightArm(true);
-		}
-		UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Etapa 9 concluída! Manga arregaçada."));
-		bWaitingForNextStep = true;
-		TransitionTimer = 1.2f;
-		PendingStepNumber = 16; // Bandeja de materiais
-		break;
-
-	case 15:
-	case 16: // Reunir materiais na bandeja
-		if (ProcComp)
-		{
-			ProcComp->AddMaterialToTray(EClinicalMaterialItem::Tourniquet);
-			ProcComp->AddMaterialToTray(EClinicalMaterialItem::NeedleWithHolder);
-			ProcComp->AddMaterialToTray(EClinicalMaterialItem::CollectionTubes);
-			ProcComp->AddMaterialToTray(EClinicalMaterialItem::AlcoholWipes70);
-			ProcComp->AddMaterialToTray(EClinicalMaterialItem::DryCotton);
-			ProcComp->AddMaterialToTray(EClinicalMaterialItem::AdhesiveBandage);
-			ProcComp->AddMaterialToTray(EClinicalMaterialItem::ProcedureGloves);
-		}
-		UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Etapas 15 e 16 concluídas! Bandeja completa."));
-		bWaitingForNextStep = true;
-		TransitionTimer = 1.2f;
-		PendingStepNumber = 10; // Aplicar garrote
-		break;
-
-	case 10: // Aplicar o garrote
-		if (ProcComp)
-		{
-			ProcComp->ApplyTourniquet(true);
-		}
-		UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Etapa 10 concluída! Garrote aplicado."));
-		bWaitingForNextStep = true;
-		TransitionTimer = 1.2f;
-		PendingStepNumber = 11; // Inspecionar/Palpar veias
-		break;
-
-	case 11:
-	case 12: // Palpar e selecionar a Veia Mediana Cubital
-		if (ProcComp)
-		{
-			ProcComp->PalpateVein(EVeinType::MedianaCubital);
-			ProcComp->SelectVein(EVeinType::MedianaCubital);
-		}
-		UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Etapas 11 e 12 concluídas! Veia Mediana Cubital selecionada."));
-		bWaitingForNextStep = true;
-		TransitionTimer = 1.2f;
-		PendingStepNumber = 13; // Soltar o garrote
-		break;
-
-	case 13: // Soltar o garrote
-		if (ProcComp)
-		{
-			ProcComp->ReleaseTourniquet();
-		}
-		UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: Etapa 13 concluída! Garrote solto, hemoconcentração prevenida."));
-		bWaitingForNextStep = true;
-		TransitionTimer = 1.2f;
-		PendingStepNumber = 99; // Finalização
-		break;
-
-	case 99: // Procedimento completo
-		bProcedureCompleted = true;
-		if (ProcComp)
-		{
-			float FinalScore = ProcComp->CalculateClinicalScore();
-			OnProcedureCompleted.Broadcast(FinalScore);
-			UE_LOG(LogTemp, Warning, TEXT("ClinicalProcedureDirector: PROCEDIMENTO DE PREPARO CONCLUÍDO! Pontuação: %.1f%%"), FinalScore);
-		}
-		break;
-
-	default:
-		break;
-	}
+  AdvanceToStep(8);
 }
 
-AActor* AClinicalProcedureDirector::FindPatientActor() const
-{
-	TArray<AActor*> FoundActors;
-	UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("Patient"), FoundActors);
-	if (FoundActors.Num() > 0) return FoundActors[0];
+void AClinicalProcedureDirector::AdvanceToStep(int32 NextStepNumber) {
+  CurrentStepNumber = NextStepNumber;
 
-	UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("paciente"), FoundActors);
-	if (FoundActors.Num() > 0) return FoundActors[0];
+  if (CurrentActiveTarget && IsValid(CurrentActiveTarget)) {
+    CurrentActiveTarget->Destroy();
+    CurrentActiveTarget = nullptr;
+  }
 
-	TArray<AActor*> AllActors;
-	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(), AllActors);
-	for (AActor* Act : AllActors)
-	{
-		if (Act && (Act->GetName().Contains(TEXT("Patient")) || Act->GetName().Contains(TEXT("Emanuel"))))
-		{
-			return Act;
-		}
-	}
-	return nullptr;
+  SpawnTargetForCurrentStep();
 }
 
-UPatientProcedureComponent* AClinicalProcedureDirector::GetProcedureComponent() const
-{
-	AActor* Patient = FindPatientActor();
-	if (Patient)
-	{
-		if (UPatientProcedureComponent* Comp = Patient->FindComponentByClass<UPatientProcedureComponent>())
-		{
-			return Comp;
-		}
+void AClinicalProcedureDirector::SpawnTargetForCurrentStep() {
+  FString Title;
+  FString Instruction;
 
-		TArray<UChildActorComponent*> ChildComps;
-		Patient->GetComponents<UChildActorComponent>(ChildComps);
-		for (UChildActorComponent* Child : ChildComps)
-		{
-			if (Child && Child->GetChildActor())
-			{
-				if (UPatientProcedureComponent* Comp = Child->GetChildActor()->FindComponentByClass<UPatientProcedureComponent>())
-				{
-					return Comp;
-				}
-			}
-		}
-	}
+  switch (CurrentStepNumber) {
+  case 8:
+    Title = TEXT("ETAPA 8 [CRÍTICA]");
+    Instruction =
+        TEXT("Toque na bolha: Posicionar braço na calha (palma para cima)");
+    break;
+  case 9:
+    Title = TEXT("ETAPA 9 [CRÍTICA]");
+    Instruction =
+        TEXT("Toque na bolha: Arregaçar a manga e expor a fossa cubital");
+    break;
+  case 15:
+  case 16:
+    Title = TEXT("ETAPAS 15 & 16 [MUITO CRÍTICA]");
+    Instruction =
+        TEXT("Toque na bolha: Conferir os 7 materiais na bandeja clínica");
+    break;
+  case 10:
+    Title = TEXT("ETAPA 10 [EXTREMAMENTE CRÍTICA]");
+    Instruction =
+        TEXT("Toque na bolha: Aplicar garrote 7 a 10 cm acima do cotovelo");
+    break;
+  case 11:
+  case 12:
+    Title = TEXT("ETAPAS 11 & 12 [MUITO CRÍTICA]");
+    Instruction =
+        TEXT("Toque na bolha: Palpar e selecionar a Veia Mediana Cubital");
+    break;
+  case 13:
+    Title = TEXT("ETAPA 13 [MUITO CRÍTICA]");
+    Instruction =
+        TEXT("Toque na bolha: Soltar o garrote (evitar hemoconcentração)");
+    break;
+  case 99:
+    Title = TEXT("PREPARO CLÍNICO CONCLUÍDO!");
+    Instruction =
+        TEXT("Parabéns! 100% de conformidade com o protocolo EERP-USP.");
+    break;
+  default:
+    return;
+  }
 
-	TArray<AActor*> AllActors;
-	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(), AllActors);
-	for (AActor* Act : AllActors)
-	{
-		if (Act)
-		{
-			if (UPatientProcedureComponent* Comp = Act->FindComponentByClass<UPatientProcedureComponent>())
-			{
-				return Comp;
-			}
-		}
-	}
-	return nullptr;
+  const FVector TargetLoc = CalculateTargetLocationForStep(CurrentStepNumber);
+
+  FActorSpawnParameters SpawnParams;
+  SpawnParams.SpawnCollisionHandlingOverride =
+      ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+  CurrentActiveTarget = GetWorld()->SpawnActor<AProcedureInteractiveTarget>(
+      AProcedureInteractiveTarget::StaticClass(), TargetLoc,
+      FRotator::ZeroRotator, SpawnParams);
+
+  if (CurrentActiveTarget) {
+    CurrentActiveTarget->OnTargetInteracted.AddDynamic(
+        this, &AClinicalProcedureDirector::HandleTargetInteracted);
+    CurrentActiveTarget->SetupTarget(CurrentStepNumber, Title, Instruction,
+                                     TargetLoc);
+  }
+
+  if (GEngine) {
+    GEngine->AddOnScreenDebugMessage(
+        849300, 8.0f, FColor::Cyan,
+        FString::Printf(TEXT("[%s] %s"), *Title, *Instruction));
+  }
+
+  OnStepChanged.Broadcast(CurrentStepNumber, Title);
+  UE_LOG(LogTemp, Warning,
+         TEXT("ClinicalProcedureDirector: Bolha de interação gerada com "
+              "sucesso para Etapa %d em %s"),
+         CurrentStepNumber, *TargetLoc.ToString());
+}
+
+FVector
+AClinicalProcedureDirector::CalculateTargetLocationForStep(int32 StepNum) {
+  AActor *Patient = FindPatientActor();
+  USkeletalMeshComponent *BodyMesh = nullptr;
+
+  if (Patient) {
+    TArray<USkeletalMeshComponent *> Skels;
+    Patient->GetComponents<USkeletalMeshComponent>(Skels);
+    for (USkeletalMeshComponent *Skel : Skels) {
+      if (Skel && Skel->GetName().ToLower().Contains(TEXT("body"))) {
+        BodyMesh = Skel;
+        break;
+      }
+    }
+
+    if (!BodyMesh) {
+      TArray<UChildActorComponent *> ChildComps;
+      Patient->GetComponents<UChildActorComponent>(ChildComps);
+      for (UChildActorComponent *Child : ChildComps) {
+        if (Child && Child->GetChildActor()) {
+          TArray<USkeletalMeshComponent *> ChildSkels;
+          Child->GetChildActor()->GetComponents<USkeletalMeshComponent>(
+              ChildSkels);
+          for (USkeletalMeshComponent *Skel : ChildSkels) {
+            if (Skel && Skel->GetName().ToLower().Contains(TEXT("body"))) {
+              BodyMesh = Skel;
+              break;
+            }
+          }
+          if (BodyMesh) {
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // Vetores anatômicos em espaço de mundo independentes da rotação da sala:
+  // ForwardDir aponta do peito/rosto do Emanuel para o estudante (+Y do componente BodyMesh)
+  // RightSideDir aponta do ombro esquerdo para o ombro direito (em direção à calha azul)
+  FVector ForwardDir = FVector(1.0f, 0.0f, 0.0f);
+  FVector RightSideDir = FVector(0.0f, 1.0f, 0.0f);
+
+  if (BodyMesh) {
+    const FVector NoseWorld = BodyMesh->GetComponentTransform()
+                                  .TransformVectorNoScale(FVector(0.0f, 1.0f, 0.0f))
+                                  .GetSafeNormal2D();
+    if (!NoseWorld.IsNearlyZero()) {
+      ForwardDir = NoseWorld;
+    }
+
+    if (BodyMesh->DoesSocketExist(TEXT("upperarm_r")) &&
+        BodyMesh->DoesSocketExist(TEXT("upperarm_l"))) {
+      const FVector ShoulderDelta =
+          (BodyMesh->GetSocketLocation(TEXT("upperarm_r")) -
+           BodyMesh->GetSocketLocation(TEXT("upperarm_l")))
+              .GetSafeNormal2D();
+      if (!ShoulderDelta.IsNearlyZero()) {
+        RightSideDir = ShoulderDelta;
+      }
+    }
+  }
+
+  // 1. Etapa 8: Calha azul de apoio ao lado do antebraço direito
+  if (StepNum == 8) {
+    if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("lowerarm_r"))) {
+      return BodyMesh->GetSocketLocation(TEXT("lowerarm_r")) +
+             RightSideDir * 14.0f + ForwardDir * 12.0f +
+             FVector(0.0f, 0.0f, 14.0f);
+    }
+    if (Patient) {
+      return Patient->GetActorLocation() + ForwardDir * 30.0f +
+             FVector(0.0f, 0.0f, 85.0f);
+    }
+  }
+
+  // 2. Etapa 9: Manga do antebraço direito do Emanuel
+  if (StepNum == 9) {
+    if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("lowerarm_r"))) {
+      return BodyMesh->GetSocketLocation(TEXT("lowerarm_r")) +
+             ForwardDir * 12.0f + FVector(0.0f, 0.0f, 14.0f);
+    }
+  }
+
+  // 3. Etapas 15 & 16: Bandeja branca de materiais sobre a bancada (BP_Anchor_Tray)
+  if (StepNum == 15 || StepNum == 16) {
+    TArray<AActor *> AllActors;
+    UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(),
+                                          AllActors);
+    for (AActor *Act : AllActors) {
+      if (Act && Act->GetName().Contains(TEXT("BP_Anchor_Tray"))) {
+        return Act->GetActorLocation() + FVector(0.0f, 0.0f, 16.0f);
+      }
+    }
+    for (AActor *Act : AllActors) {
+      if (Act && Act->GetName().Contains(TEXT("Tray"))) {
+        return Act->GetActorLocation() + FVector(0.0f, 0.0f, 18.0f);
+      }
+    }
+    if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("lowerarm_r"))) {
+      return BodyMesh->GetSocketLocation(TEXT("lowerarm_r")) +
+             RightSideDir * 45.0f + ForwardDir * 20.0f +
+             FVector(0.0f, 0.0f, 16.0f);
+    }
+  }
+
+  // 4. Etapas 10 & 13: Garrote (7 a 10 cm acima da fossa antecubital)
+  if (StepNum == 10 || StepNum == 13) {
+    if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("upperarm_r")) &&
+        BodyMesh->DoesSocketExist(TEXT("lowerarm_r"))) {
+      const FVector UpLoc = BodyMesh->GetSocketLocation(TEXT("upperarm_r"));
+      const FVector LowLoc = BodyMesh->GetSocketLocation(TEXT("lowerarm_r"));
+      return FMath::Lerp(LowLoc, UpLoc, 0.35f) + ForwardDir * 10.0f +
+             FVector(0.0f, 0.0f, 12.0f);
+    }
+  }
+
+  // 5. Etapas 11 & 12: Fossa antecubital (Veia Mediana Cubital)
+  if (StepNum == 11 || StepNum == 12) {
+    if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("lowerarm_r"))) {
+      return BodyMesh->GetSocketLocation(TEXT("lowerarm_r")) +
+             ForwardDir * 10.0f + FVector(0.0f, 0.0f, 12.0f);
+    }
+  }
+
+  // Conclusão (99): Painel de encerramento à frente do paciente
+  if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("spine_03"))) {
+    return BodyMesh->GetSocketLocation(TEXT("spine_03")) + ForwardDir * 48.0f +
+           FVector(0.0f, 0.0f, 16.0f);
+  }
+  if (Patient) {
+    return Patient->GetActorLocation() + ForwardDir * 45.0f +
+           FVector(0.0f, 0.0f, 95.0f);
+  }
+  return FVector(850.0f, 20.0f, 105.0f);
+}
+
+void AClinicalProcedureDirector::HandleTargetInteracted(int32 StepNumber) {
+  UPatientProcedureComponent *ProcComp = GetProcedureComponent();
+
+  switch (StepNumber) {
+  case 8: // Posicionamento do braço na calha
+    if (ProcComp) {
+      ProcComp->SetArmInCollectionPose(true);
+    }
+    UE_LOG(LogTemp, Warning,
+           TEXT("ClinicalProcedureDirector: Etapa 8 concluída! Braço supinado "
+                "na calha."));
+    bWaitingForNextStep = true;
+    TransitionTimer = 1.2f;
+    PendingStepNumber = 9;
+    break;
+
+  case 9: // Arregaçar manga / expor fossa cubital
+    if (ProcComp) {
+      ProcComp->ExposeRightArm(true);
+    }
+    UE_LOG(
+        LogTemp, Warning,
+        TEXT(
+            "ClinicalProcedureDirector: Etapa 9 concluída! Manga arregaçada."));
+    bWaitingForNextStep = true;
+    TransitionTimer = 1.2f;
+    PendingStepNumber = 16; // Bandeja de materiais
+    break;
+
+  case 15:
+  case 16: // Reunir materiais na bandeja
+    if (ProcComp) {
+      ProcComp->AddMaterialToTray(EClinicalMaterialItem::Tourniquet);
+      ProcComp->AddMaterialToTray(EClinicalMaterialItem::NeedleWithHolder);
+      ProcComp->AddMaterialToTray(EClinicalMaterialItem::CollectionTubes);
+      ProcComp->AddMaterialToTray(EClinicalMaterialItem::AlcoholWipes70);
+      ProcComp->AddMaterialToTray(EClinicalMaterialItem::DryCotton);
+      ProcComp->AddMaterialToTray(EClinicalMaterialItem::AdhesiveBandage);
+      ProcComp->AddMaterialToTray(EClinicalMaterialItem::ProcedureGloves);
+    }
+    UE_LOG(LogTemp, Warning,
+           TEXT("ClinicalProcedureDirector: Etapas 15 e 16 concluídas! Bandeja "
+                "completa."));
+    bWaitingForNextStep = true;
+    TransitionTimer = 1.2f;
+    PendingStepNumber = 10; // Aplicar garrote
+    break;
+
+  case 10: // Aplicar o garrote
+    if (ProcComp) {
+      ProcComp->ApplyTourniquet(true);
+    }
+    UE_LOG(LogTemp, Warning,
+           TEXT("ClinicalProcedureDirector: Etapa 10 concluída! Garrote "
+                "aplicado."));
+    bWaitingForNextStep = true;
+    TransitionTimer = 1.2f;
+    PendingStepNumber = 11; // Inspecionar/Palpar veias
+    break;
+
+  case 11:
+  case 12: // Palpar e selecionar a Veia Mediana Cubital
+    if (ProcComp) {
+      ProcComp->PalpateVein(EVeinType::MedianaCubital);
+      ProcComp->SelectVein(EVeinType::MedianaCubital);
+    }
+    UE_LOG(LogTemp, Warning,
+           TEXT("ClinicalProcedureDirector: Etapas 11 e 12 concluídas! Veia "
+                "Mediana Cubital selecionada."));
+    bWaitingForNextStep = true;
+    TransitionTimer = 1.2f;
+    PendingStepNumber = 13; // Soltar o garrote
+    break;
+
+  case 13: // Soltar o garrote
+    if (ProcComp) {
+      ProcComp->ReleaseTourniquet();
+    }
+    UE_LOG(LogTemp, Warning,
+           TEXT("ClinicalProcedureDirector: Etapa 13 concluída! Garrote solto, "
+                "hemoconcentração prevenida."));
+    bWaitingForNextStep = true;
+    TransitionTimer = 1.2f;
+    PendingStepNumber = 99; // Finalização
+    break;
+
+  case 99: // Procedimento completo
+    bProcedureCompleted = true;
+    if (ProcComp) {
+      float FinalScore = ProcComp->CalculateClinicalScore();
+      OnProcedureCompleted.Broadcast(FinalScore);
+      UE_LOG(LogTemp, Warning,
+             TEXT("ClinicalProcedureDirector: PROCEDIMENTO DE PREPARO "
+                  "CONCLUÍDO! Pontuação: %.1f%%"),
+             FinalScore);
+    }
+    break;
+
+  default:
+    break;
+  }
+}
+
+AActor *AClinicalProcedureDirector::FindPatientActor() const {
+  TArray<AActor *> FoundActors;
+  UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("Patient"),
+                                        FoundActors);
+  if (FoundActors.Num() > 0)
+    return FoundActors[0];
+
+  UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("paciente"),
+                                        FoundActors);
+  if (FoundActors.Num() > 0)
+    return FoundActors[0];
+
+  TArray<AActor *> AllActors;
+  UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(),
+                                        AllActors);
+  for (AActor *Act : AllActors) {
+    if (Act && (Act->GetName().Contains(TEXT("Patient")) ||
+                Act->GetName().Contains(TEXT("Emanuel")))) {
+      return Act;
+    }
+  }
+  return nullptr;
+}
+
+UPatientProcedureComponent *
+AClinicalProcedureDirector::GetProcedureComponent() const {
+  AActor *Patient = FindPatientActor();
+  if (Patient) {
+    if (UPatientProcedureComponent *Comp =
+            Patient->FindComponentByClass<UPatientProcedureComponent>()) {
+      return Comp;
+    }
+
+    TArray<UChildActorComponent *> ChildComps;
+    Patient->GetComponents<UChildActorComponent>(ChildComps);
+    for (UChildActorComponent *Child : ChildComps) {
+      if (Child && Child->GetChildActor()) {
+        if (UPatientProcedureComponent *Comp =
+                Child->GetChildActor()
+                    ->FindComponentByClass<UPatientProcedureComponent>()) {
+          return Comp;
+        }
+      }
+    }
+  }
+
+  TArray<AActor *> AllActors;
+  UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActor::StaticClass(),
+                                        AllActors);
+  for (AActor *Act : AllActors) {
+    if (Act) {
+      if (UPatientProcedureComponent *Comp =
+              Act->FindComponentByClass<UPatientProcedureComponent>()) {
+        return Comp;
+      }
+    }
+  }
+  return nullptr;
 }

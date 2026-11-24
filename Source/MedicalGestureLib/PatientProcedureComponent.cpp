@@ -2,6 +2,8 @@
 #include "PatientLookAtComponent.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 UPatientProcedureComponent::UPatientProcedureComponent()
@@ -15,10 +17,19 @@ void UPatientProcedureComponent::BeginPlay()
 	Super::BeginPlay();
 
 	InitializeVeinData();
+	ResolvePatientReferences();
+	ApplyClothingVisuals();
+}
 
-	// Tenta localizar o UPatientLookAtComponent no próprio Owner ou através de ChildActor
+void UPatientProcedureComponent::ResolvePatientReferences()
+{
 	AActor* Owner = GetOwner();
-	if (Owner)
+	if (!Owner)
+	{
+		return;
+	}
+
+	if (!LookAtComponent.IsValid())
 	{
 		LookAtComponent = Owner->FindComponentByClass<UPatientLookAtComponent>();
 		if (!LookAtComponent.IsValid())
@@ -37,17 +48,21 @@ void UPatientProcedureComponent::BeginPlay()
 				}
 			}
 		}
+	}
 
-		if (LookAtComponent.IsValid())
+	if (LookAtComponent.IsValid() && !bCapturedRestingPose)
+	{
+		if (!LookAtComponent->RightArmOffset.IsZero() || !LookAtComponent->RightForeArmOffset.IsZero())
 		{
 			RestingRightArmOffset = LookAtComponent->RightArmOffset;
 			RestingRightForeArmOffset = LookAtComponent->RightForeArmOffset;
 			RestingRightHandOffset = LookAtComponent->RightHandOffset;
+			bCapturedRestingPose = true;
 		}
+	}
 
-		// Localiza malhas de vestimenta (Tops/Hoodie) e corpo
-		TArray<USkeletalMeshComponent*> SkelComps;
-		Owner->GetComponents<USkeletalMeshComponent>(SkelComps);
+	auto InspectSkelArray = [this](const TArray<USkeletalMeshComponent*>& SkelComps)
+	{
 		for (USkeletalMeshComponent* Skel : SkelComps)
 		{
 			if (!Skel)
@@ -55,17 +70,26 @@ void UPatientProcedureComponent::BeginPlay()
 				continue;
 			}
 			const FString CompName = Skel->GetName().ToLower();
-			if (CompName.Contains(TEXT("top")) || CompName.Contains(TEXT("hoodie")))
+			const FString AssetName = Skel->GetSkeletalMeshAsset() ? Skel->GetSkeletalMeshAsset()->GetName().ToLower() : FString();
+
+			if (CompName.Contains(TEXT("torso")) || CompName.Contains(TEXT("top")) || CompName.Contains(TEXT("hoodie")) ||
+			    AssetName.Contains(TEXT("top")) || AssetName.Contains(TEXT("hoodie")))
 			{
 				TopsMesh = Skel;
 			}
-			else if (CompName.Contains(TEXT("body")))
+			else if (CompName.Contains(TEXT("body")) || AssetName.Contains(TEXT("body")))
 			{
 				BodyMesh = Skel;
 			}
 		}
+	};
 
-		// Se o Owner for o BP_Patient e tiver ChildActor (BP_Emanuel), busca as malhas no filho
+	if (!TopsMesh.IsValid() || !BodyMesh.IsValid())
+	{
+		TArray<USkeletalMeshComponent*> SkelComps;
+		Owner->GetComponents<USkeletalMeshComponent>(SkelComps);
+		InspectSkelArray(SkelComps);
+
 		if (!TopsMesh.IsValid() || !BodyMesh.IsValid())
 		{
 			TArray<UChildActorComponent*> ChildActors;
@@ -76,33 +100,21 @@ void UPatientProcedureComponent::BeginPlay()
 				{
 					TArray<USkeletalMeshComponent*> ChildSkels;
 					ChildComp->GetChildActor()->GetComponents<USkeletalMeshComponent>(ChildSkels);
-					for (USkeletalMeshComponent* Skel : ChildSkels)
-					{
-						if (!Skel)
-						{
-							continue;
-						}
-						const FString CompName = Skel->GetName().ToLower();
-						if (CompName.Contains(TEXT("top")) || CompName.Contains(TEXT("hoodie")))
-						{
-							TopsMesh = Skel;
-						}
-						else if (CompName.Contains(TEXT("body")))
-						{
-							BodyMesh = Skel;
-						}
-					}
+					InspectSkelArray(ChildSkels);
 				}
 			}
 		}
 	}
-
-	ApplyClothingVisuals();
 }
 
 void UPatientProcedureComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (!LookAtComponent.IsValid() || !bCapturedRestingPose || !TopsMesh.IsValid() || !BodyMesh.IsValid())
+	{
+		ResolvePatientReferences();
+	}
 
 	// Atualização do torniquete e simulação hemodinâmica da veia
 	if (TourniquetState == ETourniquetState::Tightened)
@@ -129,6 +141,7 @@ void UPatientProcedureComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	}
 
 	UpdateArmOffsets(DeltaTime);
+	UpdateTourniquetVisual();
 }
 
 void UPatientProcedureComponent::InitializeVeinData()
@@ -171,19 +184,25 @@ void UPatientProcedureComponent::InitializeVeinData()
 
 void UPatientProcedureComponent::SetArmInCollectionPose(bool bInCollection)
 {
+	ResolvePatientReferences();
+	if (bInCollection)
+	{
+		bHasActivatedArmPose = true;
+	}
+
 	if (bArmInCollectionPose != bInCollection)
 	{
 		bArmInCollectionPose = bInCollection;
 		OnArmPositionChanged.Broadcast(bArmInCollectionPose);
 
-		UE_LOG(LogTemp, Log, TEXT("PatientProcedure: Postura de coleta do braço alterada para %s"),
+		UE_LOG(LogTemp, Warning, TEXT("PatientProcedure: Postura de coleta do braço alterada para %s"),
 			bArmInCollectionPose ? TEXT("COLETA (Supinado na Calha)") : TEXT("REPOUSO"));
 	}
 }
 
 void UPatientProcedureComponent::UpdateArmOffsets(float DeltaTime)
 {
-	if (!LookAtComponent.IsValid())
+	if (!LookAtComponent.IsValid() || (!bArmInCollectionPose && !bHasActivatedArmPose))
 	{
 		return;
 	}
@@ -199,13 +218,14 @@ void UPatientProcedureComponent::UpdateArmOffsets(float DeltaTime)
 
 void UPatientProcedureComponent::SetClothingState(EPatientClothingState NewState)
 {
+	ResolvePatientReferences();
 	if (ClothingState != NewState)
 	{
 		ClothingState = NewState;
 		ApplyClothingVisuals();
 		OnArmExposedChanged.Broadcast(IsRightArmExposed());
 
-		UE_LOG(LogTemp, Log, TEXT("PatientProcedure: Vestimenta alterada para %d (Braço Exposto: %s)"),
+		UE_LOG(LogTemp, Warning, TEXT("PatientProcedure: Vestimenta alterada para %d (Braço Exposto: %s)"),
 			static_cast<int32>(ClothingState), IsRightArmExposed() ? TEXT("SIM") : TEXT("NÃO"));
 	}
 }
@@ -217,45 +237,138 @@ void UPatientProcedureComponent::ExposeRightArm(bool bExpose)
 
 void UPatientProcedureComponent::ApplyClothingVisuals()
 {
+	ResolvePatientReferences();
+
 	USkeletalMeshComponent* Tops = TopsMesh.Get();
-	if (!Tops)
+	USkeletalMeshComponent* Body = BodyMesh.Get();
+
+	auto SetBodyHideScale = [Body](float ScaleValue)
 	{
-		return;
-	}
+		if (!Body)
+		{
+			return;
+		}
+		const int32 NumMats = Body->GetNumMaterials();
+		for (int32 MatIdx = 0; MatIdx < NumMats; ++MatIdx)
+		{
+			UMaterialInstanceDynamic* DynBody = Cast<UMaterialInstanceDynamic>(Body->GetMaterial(MatIdx));
+			if (!DynBody && Body->GetMaterial(MatIdx))
+			{
+				DynBody = Body->CreateAndSetMaterialInstanceDynamic(MatIdx);
+			}
+			if (DynBody)
+			{
+				DynBody->SetScalarParameterValue(TEXT("BodyHideScale"), ScaleValue);
+			}
+		}
+	};
+
+	static const FName RightSleeveBones[] = {
+		TEXT("lowerarm_r"),
+		TEXT("lowerarm_twist_01_r"),
+		TEXT("lowerarm_twist_02_r"),
+		TEXT("lowerarm_correctiveRoot_r"),
+		TEXT("upperarm_twist_02_r"),
+		TEXT("hand_r")
+	};
 
 	switch (ClothingState)
 	{
 	case EPatientClothingState::DefaultHoodie:
-		Tops->SetVisibility(true);
-		// Restaura material padrão com manga estendida
-		if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(Tops->GetMaterial(0)))
+		if (Tops)
 		{
-			DynMat->SetScalarParameterValue(TEXT("SleeveRollAmount"), 0.0f);
-			DynMat->SetScalarParameterValue(TEXT("RightSleeveOpacity"), 1.0f);
+			Tops->SetVisibility(true);
+			for (const FName& BoneName : RightSleeveBones)
+			{
+				if (Tops->GetBoneIndex(BoneName) != INDEX_NONE)
+				{
+					Tops->UnHideBoneByName(BoneName);
+				}
+			}
 		}
+		SetBodyHideScale(1.0f);
 		break;
 
 	case EPatientClothingState::SleeveRolledUp:
-		Tops->SetVisibility(true);
+		// Desativa o encolhimento WPO da pele (BodyHideScale=0) para exibir o antebraço e fossa cubital do MetaHuman
+		SetBodyHideScale(0.0f);
+		if (Tops)
 		{
-			UMaterialInterface* CurrentMat = Tops->GetMaterial(0);
-			UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(CurrentMat);
-			if (!DynMat && CurrentMat)
+			Tops->SetVisibility(true);
+			for (const FName& BoneName : RightSleeveBones)
 			{
-				DynMat = Tops->CreateAndSetMaterialInstanceDynamic(0);
-			}
-			if (DynMat)
-			{
-				DynMat->SetScalarParameterValue(TEXT("SleeveRollAmount"), 1.0f);
-				DynMat->SetScalarParameterValue(TEXT("RightSleeveOpacity"), 0.0f);
+				if (Tops->GetBoneIndex(BoneName) != INDEX_NONE)
+				{
+					Tops->HideBoneByName(BoneName, EPhysBodyOp::PBO_None);
+				}
 			}
 		}
 		break;
 
 	case EPatientClothingState::TopsHidden:
-		// Remove o casaco exibindo a pele completa do MetaHuman (Body)
-		Tops->SetVisibility(false);
+		SetBodyHideScale(0.0f);
+		if (Tops)
+		{
+			Tops->SetVisibility(false);
+		}
 		break;
+	}
+}
+
+void UPatientProcedureComponent::UpdateTourniquetVisual()
+{
+	const bool bShowBand = (TourniquetState == ETourniquetState::Tightened || TourniquetState == ETourniquetState::AppliedLoosely);
+	USkeletalMeshComponent* Body = BodyMesh.Get();
+	if (!Body)
+	{
+		return;
+	}
+
+	if (!bShowBand)
+	{
+		if (TourniquetBandMesh)
+		{
+			TourniquetBandMesh->SetVisibility(false);
+		}
+		return;
+	}
+
+	if (!TourniquetBandMesh && GetOwner())
+	{
+		TourniquetBandMesh = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("TourniquetBandMesh"));
+		if (TourniquetBandMesh)
+		{
+			TourniquetBandMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			if (UStaticMesh* CylMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+			{
+				TourniquetBandMesh->SetStaticMesh(CylMesh);
+			}
+			TourniquetBandMesh->AttachToComponent(Body, FAttachmentTransformRules::KeepWorldTransform);
+			TourniquetBandMesh->RegisterComponent();
+
+			if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+			{
+				UMaterialInstanceDynamic* DynBand = UMaterialInstanceDynamic::Create(BaseMat, TourniquetBandMesh);
+				if (DynBand)
+				{
+					DynBand->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.05f, 0.45f, 0.85f, 1.0f));
+					TourniquetBandMesh->SetMaterial(0, DynBand);
+				}
+			}
+		}
+	}
+
+	if (TourniquetBandMesh && Body->DoesSocketExist(TEXT("upperarm_r")) && Body->DoesSocketExist(TEXT("lowerarm_r")))
+	{
+		const FVector UpperLoc = Body->GetSocketLocation(TEXT("upperarm_r"));
+		const FVector LowerLoc = Body->GetSocketLocation(TEXT("lowerarm_r"));
+		const FVector BandLoc = FMath::Lerp(LowerLoc, UpperLoc, 0.32f); // ~8 cm acima da prega cubital
+		const FVector ArmAxis = (LowerLoc - UpperLoc).GetSafeNormal();
+		const FRotator BandRot = FRotationMatrix::MakeFromZ(ArmAxis).Rotator();
+
+		TourniquetBandMesh->SetWorldLocationAndRotation(BandLoc, BandRot);
+		TourniquetBandMesh->SetWorldScale3D(FVector(0.095f, 0.095f, 0.022f));
+		TourniquetBandMesh->SetVisibility(true);
 	}
 }
 
@@ -265,18 +378,20 @@ void UPatientProcedureComponent::ApplyTourniquet(bool bTighten)
 	TourniquetTightDuration = 0.0f;
 	bWarnedTourniquetOvertime = false;
 
+	UpdateTourniquetVisual();
 	OnTourniquetChanged.Broadcast(TourniquetState, TourniquetTightDuration);
 
-	UE_LOG(LogTemp, Log, TEXT("PatientProcedure: Torniquete aplicado (Estado: %s)"),
+	UE_LOG(LogTemp, Warning, TEXT("PatientProcedure: Torniquete aplicado (Estado: %s)"),
 		bTighten ? TEXT("APERTADO (Garroteado)") : TEXT("SOB O BRAÇO"));
 }
 
 void UPatientProcedureComponent::ReleaseTourniquet()
 {
 	TourniquetState = ETourniquetState::Released;
+	UpdateTourniquetVisual();
 	OnTourniquetChanged.Broadcast(TourniquetState, TourniquetTightDuration);
 
-	UE_LOG(LogTemp, Log, TEXT("PatientProcedure: Torniquete removido após %.1f segundos"), TourniquetTightDuration);
+	UE_LOG(LogTemp, Warning, TEXT("PatientProcedure: Torniquete removido após %.1f segundos"), TourniquetTightDuration);
 }
 
 void UPatientProcedureComponent::PalpateVein(EVeinType Vein, float TouchPressure)

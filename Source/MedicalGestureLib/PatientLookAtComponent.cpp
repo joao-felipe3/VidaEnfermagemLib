@@ -218,28 +218,6 @@ void UPatientLookAtComponent::EnsureInitialized() {
             TEXT("/Game/MetaHumans/Emanuel/Sitted_Ajustado.Sitted_Ajustado"));
       }
 
-      // Garante que o componente de procedimento clínico exista no paciente
-      if (Owner && !Owner->FindComponentByClass<UPatientProcedureComponent>()) {
-        UPatientProcedureComponent *ProcComp = NewObject<UPatientProcedureComponent>(
-            Owner, TEXT("PatientProcedureComponent"));
-        if (ProcComp) {
-          ProcComp->RegisterComponent();
-          Owner->AddInstanceComponent(ProcComp);
-          UE_LOG(LogTemp, Log, TEXT("PatientLookAt: UPatientProcedureComponent registrado com sucesso em '%s'"),
-                 *Owner->GetName());
-        }
-      }
-
-      // Garante que o AClinicalProcedureDirector exista no mundo para orquestrar as etapas após o diálogo
-      if (UWorld* World = Owner->GetWorld()) {
-        if (!UGameplayStatics::GetActorOfClass(World, AClinicalProcedureDirector::StaticClass())) {
-          FActorSpawnParameters SpawnParams;
-          SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-          World->SpawnActor<AClinicalProcedureDirector>(AClinicalProcedureDirector::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
-          UE_LOG(LogTemp, Log, TEXT("PatientLookAt: AClinicalProcedureDirector auto-instanciado com sucesso no mundo."));
-        }
-      }
-
       // Se nenhum offset foi personalizado no Blueprint/Details, aplica calibração padrão confortável
       if (RightArmOffset.IsZero() && RightForeArmOffset.IsZero()) {
         RightArmOffset = FRotator(0.0f, -6.0f, 4.0f);
@@ -288,6 +266,34 @@ void UPatientLookAtComponent::EnsureInitialized() {
                *MeshComponent->GetName(), *Pose->GetName(),
                ArmOverlayPose ? *ArmOverlayPose->GetName() : TEXT("Nenhum"),
                FaceMesh.IsValid() ? *FaceMesh->GetName() : TEXT("Nenhum"));
+      }
+    }
+  }
+
+  // Garante em tempo de jogo (PIE / VR / Quest) o UPatientProcedureComponent e o AClinicalProcedureDirector,
+  // já APÓS a calibração inicial de RightArmOffset para preservar a pose de repouso
+  if (Owner) {
+    UWorld *World = Owner->GetWorld();
+    if (World && World->IsGameWorld()) {
+      if (!Owner->FindComponentByClass<UPatientProcedureComponent>()) {
+        UPatientProcedureComponent *ProcComp = NewObject<UPatientProcedureComponent>(
+            Owner, TEXT("PatientProcedureComponent"));
+        if (ProcComp) {
+          Owner->AddInstanceComponent(ProcComp);
+          ProcComp->RegisterComponent();
+          UE_LOG(LogTemp, Log,
+                 TEXT("PatientLookAt: UPatientProcedureComponent registrado com sucesso em '%s'"),
+                 *Owner->GetName());
+        }
+      }
+
+      if (!UGameplayStatics::GetActorOfClass(World, AClinicalProcedureDirector::StaticClass())) {
+        FActorSpawnParameters SpawnParams;
+        SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        World->SpawnActor<AClinicalProcedureDirector>(
+            AClinicalProcedureDirector::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+        UE_LOG(LogTemp, Log,
+               TEXT("PatientLookAt: AClinicalProcedureDirector auto-instanciado com sucesso no mundo."));
       }
     }
   }
