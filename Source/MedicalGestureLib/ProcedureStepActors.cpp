@@ -1177,11 +1177,9 @@ void AClinicalProcedureDirector::HandleTargetInteracted(int32 StepNumber) {
   case 8: // Posicionamento do braço na calha
     if (ProcComp) {
       ProcComp->SetArmInCollectionPose(true);
-      ProcComp->ExposeRightArm(true);
     }
     UE_LOG(LogTemp, Warning,
-           TEXT("ClinicalProcedureDirector: Etapa 8 concluída! Braço supinado "
-                "na calha e manga arregaçada."));
+           TEXT("ClinicalProcedureDirector: Etapa 8 concluída! Braço posicionado na calha."));
     bWaitingForNextStep = true;
     TransitionTimer = 1.2f;
     PendingStepNumber = 16;

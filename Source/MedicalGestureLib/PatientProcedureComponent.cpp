@@ -198,9 +198,6 @@ void UPatientProcedureComponent::SetArmInCollectionPose(bool bInCollection) {
   ResolvePatientReferences();
   if (bInCollection) {
     bHasActivatedArmPose = true;
-    // Ao estender o braço para a calha, arregaça a manga para expor a fossa
-    // antecubital (EERP-USP)
-    ExposeRightArm(true);
   }
 
   if (bArmInCollectionPose != bInCollection) {
