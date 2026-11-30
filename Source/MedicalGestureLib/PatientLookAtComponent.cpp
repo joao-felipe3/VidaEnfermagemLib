@@ -217,6 +217,11 @@ void UPatientLookAtComponent::EnsureInitialized() {
             nullptr,
             TEXT("/Game/MetaHumans/Emanuel/Sitted_Ajustado.Sitted_Ajustado"));
       }
+      if (!CollectionArmPose) {
+        CollectionArmPose = LoadObject<UAnimSequenceBase>(
+            nullptr,
+            TEXT("/Game/MetaHumans/Emanuel/Sitted_Collecting_Closed.Sitted_Collecting_Closed"));
+      }
 
       // Se nenhum offset foi personalizado no Blueprint/Details, aplica calibração padrão confortável
       if (RightArmOffset.IsZero() && RightForeArmOffset.IsZero()) {
@@ -239,6 +244,8 @@ void UPatientLookAtComponent::EnsureInitialized() {
       if (Instance) {
         Instance->BasePose = Pose;
         Instance->ArmOverlayPose = ArmOverlayPose;
+        Instance->CollectionArmPose = CollectionArmPose;
+        Instance->ArmCollectionAlpha = ArmCollectionAlpha;
         Instance->MaxHeadYaw = MaxHeadYaw;
         Instance->MaxHeadPitch = MaxHeadPitch;
         Instance->MaxHeadPitchDown = MaxHeadPitchDown;
@@ -1365,6 +1372,8 @@ void UPatientLookAtComponent::TickComponent(
 
   // Sincroniza sobreposição de braço, limites e offsets em tempo real
   Instance->ArmOverlayPose = ArmOverlayPose;
+  Instance->CollectionArmPose = CollectionArmPose;
+  Instance->ArmCollectionAlpha = ArmCollectionAlpha;
   Instance->BodyOffset = BodyOffset;
   Instance->RightClavicleOffset = RightClavicleOffset;
   Instance->RightArmOffset = RightArmOffset;

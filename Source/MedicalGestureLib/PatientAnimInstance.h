@@ -34,6 +34,9 @@ private:
   // Copiado do UPatientAnimInstance a cada quadro
   TObjectPtr<UAnimSequenceBase> BasePose = nullptr;
   TObjectPtr<UAnimSequenceBase> ArmOverlayPose = nullptr;
+  TObjectPtr<UAnimSequenceBase> CollectionArmPose = nullptr;
+  float ArmCollectionAlpha = 0.0f;
+  bool bLoggedArmCollectionDiag = false;
   FVector TargetCS = FVector::ZeroVector;
   float Engagement = 0.0f;
   float Speech = 0.0f;
@@ -82,6 +85,7 @@ private:
   bool bIsFaceInstance = false;
   bool bIsClothingInstance = false;
   bool bRightSleeveRolledUp = false;
+  float RightSleeveRollAlpha = 0.0f;
 
   // Cópia de pose de ossos do corpo quando executando na malha Face ou
   // Vestimenta (Tops)
@@ -135,6 +139,14 @@ public:
   // na cadeira enquanto BasePose anima as pernas)
   UPROPERTY(Transient)
   TObjectPtr<UAnimSequenceBase> ArmOverlayPose;
+
+  // Pose de sobreposição do braço na coleta (Sitted_Collecting_Closed)
+  UPROPERTY(Transient)
+  TObjectPtr<UAnimSequenceBase> CollectionArmPose;
+
+  // 0.0 = repouso (ArmOverlayPose), 1.0 = estendido na calha (CollectionArmPose)
+  UPROPERTY(Transient)
+  float ArmCollectionAlpha = 0.0f;
 
   // Ponto que o paciente olha, em coordenadas do mundo
   FVector LookTargetWorld = FVector::ZeroVector;

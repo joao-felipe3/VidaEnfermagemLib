@@ -1182,7 +1182,7 @@ void AClinicalProcedureDirector::HandleTargetInteracted(int32 StepNumber) {
            TEXT("ClinicalProcedureDirector: Etapa 8 concluída! Braço posicionado na calha."));
     bWaitingForNextStep = true;
     TransitionTimer = 1.2f;
-    PendingStepNumber = 16;
+    PendingStepNumber = 9;
     break;
 
   case 9: // Arregaçar manga / expor fossa cubital

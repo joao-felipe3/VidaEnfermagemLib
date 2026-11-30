@@ -45,6 +45,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
 	TObjectPtr<UAnimSequenceBase> ArmOverlayPose;
 
+	// Pose de sobreposição do braço na coleta (Sitted_Collecting_Closed)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt")
+	TObjectPtr<UAnimSequenceBase> CollectionArmPose;
+
+	// Transição para a pose de coleta na calha (0.0 = repouso, 1.0 = calha de coleta)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt", meta = (ClampMin = "0", ClampMax = "1"))
+	float ArmCollectionAlpha = 0.0f;
+
 	// Distância (cm) em que o estudante "começa a interação" e o paciente passa a olhar para ele
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookAt", meta = (ClampMin = "0"))
 	float EngageDistance = 500.0f;

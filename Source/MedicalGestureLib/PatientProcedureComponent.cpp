@@ -138,6 +138,7 @@ void UPatientProcedureComponent::TickComponent(
 
   UpdateArmOffsets(DeltaTime);
   UpdateTourniquetVisual();
+  UpdateRolledSleeveCuffVisual();
 
   if (TopsMesh.IsValid()) {
     if (UPatientAnimInstance *TopsAnim =
@@ -214,31 +215,14 @@ void UPatientProcedureComponent::SetArmInCollectionPose(bool bInCollection) {
 }
 
 void UPatientProcedureComponent::UpdateArmOffsets(float DeltaTime) {
-  if (!LookAtComponent.IsValid() ||
-      (!bArmInCollectionPose && !bHasActivatedArmPose)) {
+  if (!LookAtComponent.IsValid()) {
     return;
   }
 
-  const FRotator TargetClavicle =
-      bArmInCollectionPose ? CollectionRightClavicleOffset
-                           : RestingRightClavicleOffset;
-  const FRotator TargetArm =
-      bArmInCollectionPose ? CollectionRightArmOffset : RestingRightArmOffset;
-  const FRotator TargetForeArm = bArmInCollectionPose
-                                     ? CollectionRightForeArmOffset
-                                     : RestingRightForeArmOffset;
-  const FRotator TargetHand =
-      bArmInCollectionPose ? CollectionRightHandOffset : RestingRightHandOffset;
-
-  LookAtComponent->RightClavicleOffset = FMath::RInterpTo(
-      LookAtComponent->RightClavicleOffset, TargetClavicle, DeltaTime, ArmInterpSpeed);
-  LookAtComponent->RightArmOffset = FMath::RInterpTo(
-      LookAtComponent->RightArmOffset, TargetArm, DeltaTime, ArmInterpSpeed);
-  LookAtComponent->RightForeArmOffset =
-      FMath::RInterpTo(LookAtComponent->RightForeArmOffset, TargetForeArm,
-                       DeltaTime, ArmInterpSpeed);
-  LookAtComponent->RightHandOffset = FMath::RInterpTo(
-      LookAtComponent->RightHandOffset, TargetHand, DeltaTime, ArmInterpSpeed);
+  // Transiciona o peso da pose oficial do braço estendido (Sitted_Collecting_Closed)
+  const float TargetAlpha = bArmInCollectionPose ? 1.0f : 0.0f;
+  LookAtComponent->ArmCollectionAlpha = FMath::FInterpTo(
+      LookAtComponent->ArmCollectionAlpha, TargetAlpha, DeltaTime, ArmInterpSpeed);
 }
 
 void UPatientProcedureComponent::SetClothingState(
@@ -369,6 +353,63 @@ void UPatientProcedureComponent::UpdateTourniquetVisual() {
     TourniquetBandMesh->SetWorldLocationAndRotation(BandLoc, BandRot);
     TourniquetBandMesh->SetWorldScale3D(FVector(0.095f, 0.095f, 0.022f));
     TourniquetBandMesh->SetVisibility(true);
+  }
+}
+
+void UPatientProcedureComponent::UpdateRolledSleeveCuffVisual() {
+  const bool bShowCuff = (ClothingState == EPatientClothingState::SleeveRolledUp);
+  USkeletalMeshComponent *Body = BodyMesh.Get();
+  if (!Body) {
+    return;
+  }
+
+  if (!bShowCuff) {
+    if (RolledSleeveCuffMesh) {
+      RolledSleeveCuffMesh->SetVisibility(false);
+    }
+    return;
+  }
+
+  if (!RolledSleeveCuffMesh && GetOwner()) {
+    RolledSleeveCuffMesh = NewObject<UStaticMeshComponent>(
+        GetOwner(), TEXT("RolledSleeveCuffMesh"));
+    if (RolledSleeveCuffMesh) {
+      RolledSleeveCuffMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+      if (UStaticMesh *CylMesh = LoadObject<UStaticMesh>(
+              nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"))) {
+        RolledSleeveCuffMesh->SetStaticMesh(CylMesh);
+      }
+      RolledSleeveCuffMesh->AttachToComponent(
+          Body, FAttachmentTransformRules::KeepWorldTransform);
+      RolledSleeveCuffMesh->RegisterComponent();
+
+      if (UMaterialInterface *BaseMat = LoadObject<UMaterialInterface>(
+              nullptr, TEXT("/Engine/BasicShapes/"
+                            "BasicShapeMaterial.BasicShapeMaterial"))) {
+        UMaterialInstanceDynamic *DynCuff =
+            UMaterialInstanceDynamic::Create(BaseMat, RolledSleeveCuffMesh);
+        if (DynCuff) {
+          // Azul do moletom do Emanuel para simular a dobra da manga arregaçada
+          DynCuff->SetVectorParameterValue(
+              TEXT("Color"), FLinearColor(0.08f, 0.28f, 0.38f, 1.0f));
+          RolledSleeveCuffMesh->SetMaterial(0, DynCuff);
+        }
+      }
+    }
+  }
+
+  if (RolledSleeveCuffMesh && Body->DoesSocketExist(TEXT("upperarm_r")) &&
+      Body->DoesSocketExist(TEXT("lowerarm_r"))) {
+    const FVector UpperLoc = Body->GetSocketLocation(TEXT("upperarm_r"));
+    const FVector LowerLoc = Body->GetSocketLocation(TEXT("lowerarm_r"));
+    // Meio do bíceps (0.56), acima do garrote (0.32)
+    const FVector CuffLoc = FMath::Lerp(LowerLoc, UpperLoc, 0.56f);
+    const FVector ArmAxis = (LowerLoc - UpperLoc).GetSafeNormal();
+    const FRotator CuffRot = FRotationMatrix::MakeFromZ(ArmAxis).Rotator();
+
+    RolledSleeveCuffMesh->SetWorldLocationAndRotation(CuffLoc, CuffRot);
+    RolledSleeveCuffMesh->SetWorldScale3D(FVector(0.115f, 0.115f, 0.045f));
+    RolledSleeveCuffMesh->SetVisibility(true);
   }
 }
 

@@ -329,6 +329,7 @@ private:
   void UpdateArmOffsets(float DeltaTime);
   void ApplyClothingVisuals();
   void UpdateTourniquetVisual();
+  void UpdateRolledSleeveCuffVisual();
 
   TWeakObjectPtr<class UPatientLookAtComponent> LookAtComponent;
   TWeakObjectPtr<USkeletalMeshComponent> TopsMesh;
@@ -336,6 +337,9 @@ private:
 
   UPROPERTY(Transient)
   TObjectPtr<class UStaticMeshComponent> TourniquetBandMesh = nullptr;
+
+  UPROPERTY(Transient)
+  TObjectPtr<class UStaticMeshComponent> RolledSleeveCuffMesh = nullptr;
 
   // Armazenamento da pose relaxada original para interpolação reversa
   FRotator RestingRightClavicleOffset = FRotator::ZeroRotator;
