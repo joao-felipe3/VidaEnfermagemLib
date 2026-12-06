@@ -336,6 +336,13 @@ public:
   UFUNCTION()
   void HandlePatientSpeechFinished(FName LineId);
 
+  /** Verdadeiro quando o diálogo clínico (perguntas ao paciente) já terminou */
+  UFUNCTION(BlueprintPure, Category = "Procedure")
+  bool IsDialogueFinished() const {
+    return bDialogueStoryFinished || bStoryTellerEndedReceived ||
+           bProcedureStarted;
+  }
+
   /** Localiza o paciente MetaHuman Emanuel na cena */
   UFUNCTION(BlueprintCallable, Category = "Procedure")
   AActor *FindPatientActor() const;

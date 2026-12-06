@@ -21,6 +21,7 @@
 #include "UObject/Class.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
+#include "VoiceMicButton.h"
 #include "VoiceModule.h"
 
 #if PLATFORM_WINDOWS
@@ -28,6 +29,28 @@
 #include "Windows/HideWindowsPlatformTypes.h"
 #include <windows.h>
 #endif
+
+#if PLATFORM_ANDROID
+#include "AndroidPermissionFunctionLibrary.h"
+#endif
+
+namespace {
+#if PLATFORM_ANDROID
+// A captura de voz do Android na UE 5.4 só entrega áudio para pedidos de até
+// 2048 bytes (acima disso descarta o buffer) e pode escrever até o dobro do
+// tamanho pedido. O buffer de destino continua com 32 KB.
+constexpr uint32 VoiceReadRequestBytes = 2048;
+const TCHAR *RecordAudioPermission = TEXT("android.permission.RECORD_AUDIO");
+
+bool HasRecordAudioPermission() {
+  UAndroidPermissionFunctionLibrary::Initialize();
+  return UAndroidPermissionFunctionLibrary::CheckPermission(
+      RecordAudioPermission);
+}
+#else
+constexpr uint32 VoiceReadRequestBytes = 32768;
+#endif
+} // namespace
 
 UPatientVoiceEvaluationComponent::UPatientVoiceEvaluationComponent() {
   PrimaryComponentTick.bCanEverTick = true;
@@ -137,6 +160,17 @@ void UPatientVoiceEvaluationComponent::BeginPlay() {
   // 7. Sanitiza as perguntas do quiz na cena para serem faladas pelo estudante
   // ao paciente
   SanitizeClinicalQuizQuestions();
+
+  // 8. Botão flutuante de microfone, tocado com a mão (VR sem controles)
+  if (bEnableHandMicButton && GetWorld() && GetWorld()->IsGameWorld()) {
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride =
+        ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    if (AVoiceMicButton *Button = GetWorld()->SpawnActor<AVoiceMicButton>(
+            AVoiceMicButton::StaticClass(), FTransform::Identity, Params)) {
+      Button->Setup(this);
+    }
+  }
 }
 
 void UPatientVoiceEvaluationComponent::EndPlay(
@@ -146,7 +180,11 @@ void UPatientVoiceEvaluationComponent::EndPlay(
   }
 
   if (VoiceCapture.IsValid()) {
+#if !PLATFORM_ANDROID
+    // No Android o destrutor já chama Shutdown(), e uma segunda chamada libera
+    // o mesmo buffer duas vezes
     VoiceCapture->Shutdown();
+#endif
     VoiceCapture.Reset();
   }
 
@@ -174,6 +212,17 @@ void UPatientVoiceEvaluationComponent::InitVoiceCapture() {
     GainCVar->Set(2.5f, ECVF_SetByCode);
   }
 
+#if PLATFORM_ANDROID
+  if (bVoiceCaptureInitialized && VoiceCapture.IsValid()) {
+    return;
+  }
+  if (!HasRecordAudioPermission()) {
+    UE_LOG(LogTemp, Warning,
+           TEXT("VoiceEvaluation: Permissão de microfone ainda não concedida."));
+    return;
+  }
+#endif
+
   // 3. Garante que o módulo Voice esteja carregado
   if (!FVoiceModule::IsAvailable()) {
     FModuleManager::Get().LoadModule("Voice");
@@ -184,6 +233,7 @@ void UPatientVoiceEvaluationComponent::InitVoiceCapture() {
 
     // Se CreateVoiceCapture retornou nulo (ex: se o módulo inicializou antes
     // com bEnabled=false), força recarregamento do módulo com bEnabled=true
+#if !PLATFORM_ANDROID
     if (!VoiceCapture.IsValid()) {
       UE_LOG(LogTemp, Warning,
              TEXT("VoiceEvaluation: VoiceCapture nulo. Forçando recarregamento "
@@ -192,9 +242,16 @@ void UPatientVoiceEvaluationComponent::InitVoiceCapture() {
       FModuleManager::Get().LoadModule("Voice");
       VoiceCapture = FVoiceModule::Get().CreateVoiceCapture(TEXT(""), 16000, 1);
     }
+#endif
 
     if (VoiceCapture.IsValid()) {
+#if PLATFORM_ANDROID
+      // No Android o CreateVoiceCapture já inicializa o gravador; um segundo
+      // Init() abriria outro gravador sobre o mesmo buffer
+      bVoiceCaptureInitialized = true;
+#else
       bVoiceCaptureInitialized = VoiceCapture->Init(TEXT(""), 16000, 1);
+#endif
       if (bVoiceCaptureInitialized) {
         UE_LOG(LogTemp, Warning,
                TEXT("VoiceEvaluation: Captura de voz inicializada com sucesso "
@@ -320,8 +377,8 @@ void UPatientVoiceEvaluationComponent::TickComponent(
       }
 
       ReadBytes = 0;
-      EVoiceCaptureState::Type ReadState = VoiceCapture->GetVoiceData(
-          TempVoiceBuffer, sizeof(TempVoiceBuffer), ReadBytes);
+      VoiceCapture->GetVoiceData(TempVoiceBuffer, VoiceReadRequestBytes,
+                                 ReadBytes);
 
       if (ReadBytes > 0) {
         PcmRecordingBuffer.Append(TempVoiceBuffer, ReadBytes);
@@ -381,6 +438,15 @@ bool UPatientVoiceEvaluationComponent::StartRecording() {
     return true;
   }
 
+#if PLATFORM_ANDROID
+  if (!HasRecordAudioPermission()) {
+    // Abre o pedido de permissão do sistema; o aluno toca de novo depois
+    UAndroidPermissionFunctionLibrary::AcquirePermissions(
+        {FString(RecordAudioPermission)});
+    return false;
+  }
+#endif
+
   if (!VoiceCapture.IsValid() || !bVoiceCaptureInitialized) {
     InitVoiceCapture();
   }
@@ -402,6 +468,18 @@ bool UPatientVoiceEvaluationComponent::StartRecording() {
                              15); // Pré-aloca ~15s de áudio 16kHz 16-bit
 
   if (VoiceCapture->Start()) {
+#if PLATFORM_ANDROID
+    // O gravador do Android nunca para: descarta o áudio antigo do buffer
+    uint8 StaleBuffer[8192];
+    for (int32 i = 0; i < 4; ++i) {
+      uint32 StaleBytes = 0;
+      VoiceCapture->GetVoiceData(StaleBuffer, VoiceReadRequestBytes,
+                                 StaleBytes);
+      if (StaleBytes == 0) {
+        break;
+      }
+    }
+#endif
     bIsRecording = true;
     RecordingStartTime = FPlatformTime::Seconds();
     MicInputLevel = 0.0f;
@@ -436,7 +514,7 @@ bool UPatientVoiceEvaluationComponent::StopRecording() {
         break;
       }
       ReadBytes = 0;
-      if (VoiceCapture->GetVoiceData(TempVoiceBuffer, sizeof(TempVoiceBuffer),
+      if (VoiceCapture->GetVoiceData(TempVoiceBuffer, VoiceReadRequestBytes,
                                      ReadBytes) == EVoiceCaptureState::Ok &&
           ReadBytes > 0) {
         PcmRecordingBuffer.Append(TempVoiceBuffer, ReadBytes);
@@ -1539,6 +1617,7 @@ void UPatientVoiceEvaluationComponent::SanitizeClinicalQuizQuestions() {
 }
 
 void UPatientVoiceEvaluationComponent::CompleteClinicalDialogueStep() {
+  bDialogueCompleted = true;
   UWorld *World = GetWorld();
   if (!World) {
     return;

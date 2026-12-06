@@ -174,6 +174,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Voice Evaluation|State")
 	bool bIsEvaluating = false;
 
+	// Se o aluno já passou por todas as perguntas por voz (o botão de microfone some)
+	UPROPERTY(BlueprintReadOnly, Category = "Voice Evaluation|State")
+	bool bDialogueCompleted = false;
+
 	// Se o servidor backend já confirmou estar acordado
 	UPROPERTY(BlueprintReadOnly, Category = "Voice Evaluation|State")
 	bool bIsServerAwake = false;
@@ -193,6 +197,10 @@ public:
 	void OnKeyboardPushToTalkReleased();
 
 	void SetupKeyboardInput();
+
+	// Se verdadeiro, cria no diálogo um botão flutuante de microfone que o aluno toca com a mão
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Evaluation|Input")
+	bool bEnableHandMicButton = true;
 
 	// Nível atual de volume do microfone (0.0 a 1.0) para medidores em VR
 	UPROPERTY(BlueprintReadOnly, Category = "Voice Evaluation|State")

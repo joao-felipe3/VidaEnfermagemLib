@@ -22,6 +22,12 @@ public class MedicalGestureLib : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "UMG" });
 
+		if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			// Permissao de microfone (RECORD_AUDIO) no Quest
+			PrivateDependencyModuleNames.Add("AndroidPermission");
+		}
+
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		
