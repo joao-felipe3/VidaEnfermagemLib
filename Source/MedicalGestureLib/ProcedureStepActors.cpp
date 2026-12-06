@@ -1195,7 +1195,7 @@ void AClinicalProcedureDirector::HandleTargetInteracted(int32 StepNumber) {
         TEXT(
             "ClinicalProcedureDirector: Etapa 9 concluída! Manga arregaçada."));
     bWaitingForNextStep = true;
-    TransitionTimer = 1.2f;
+    TransitionTimer = 2.6f;
     PendingStepNumber = 16; // Bandeja de materiais
     break;
 

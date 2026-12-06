@@ -140,6 +140,29 @@ void UPatientProcedureComponent::TickComponent(
   UpdateTourniquetVisual();
   UpdateRolledSleeveCuffVisual();
 
+  if (SleeveLookTimer > 0.0f) {
+    SleeveLookTimer = FMath::Max(0.0f, SleeveLookTimer - DeltaTime);
+    if (LookAtComponent.IsValid()) {
+      if (SleeveLookTimer > 0.0f && BodyMesh.IsValid() &&
+          BodyMesh->DoesSocketExist(TEXT("lowerarm_r")) &&
+          BodyMesh->DoesSocketExist(TEXT("upperarm_r"))) {
+        const FVector LookPt =
+            FMath::Lerp(BodyMesh->GetSocketLocation(TEXT("lowerarm_r")),
+                        BodyMesh->GetSocketLocation(TEXT("upperarm_r")), 0.25f);
+        LookAtComponent->SetLookTarget(LookPt);
+      } else {
+        LookAtComponent->SetLookTarget(FVector::ZeroVector);
+      }
+    }
+  }
+
+  if (BodyMesh.IsValid()) {
+    if (UPatientAnimInstance *BodyAnim =
+            Cast<UPatientAnimInstance>(BodyMesh->GetAnimInstance())) {
+      BodyAnim->bRightSleeveRolledUp = IsRightArmExposed();
+    }
+  }
+
   if (TopsMesh.IsValid()) {
     if (UPatientAnimInstance *TopsAnim =
             Cast<UPatientAnimInstance>(TopsMesh->GetAnimInstance())) {
@@ -233,6 +256,15 @@ void UPatientProcedureComponent::SetClothingState(
     ApplyClothingVisuals();
     OnArmExposedChanged.Broadcast(IsRightArmExposed());
 
+    if (ClothingState == EPatientClothingState::SleeveRolledUp) {
+      SleeveLookTimer = 2.1f;
+    } else if (SleeveLookTimer > 0.0f) {
+      SleeveLookTimer = 0.0f;
+      if (LookAtComponent.IsValid()) {
+        LookAtComponent->SetLookTarget(FVector::ZeroVector);
+      }
+    }
+
     UE_LOG(LogTemp, Warning,
            TEXT("PatientProcedure: Vestimenta alterada para %d (Braço Exposto: "
                 "%s)"),
@@ -252,50 +284,134 @@ void UPatientProcedureComponent::ApplyClothingVisuals() {
   USkeletalMeshComponent *Tops = TopsMesh.Get();
   USkeletalMeshComponent *Body = BodyMesh.Get();
 
-  auto SetBodyHideScale = [Body](float ScaleValue) {
+  if (Body) {
+    if (!OriginalBodyMesh) {
+      OriginalBodyMesh = Body->GetSkeletalMeshAsset();
+    }
+    if (!EmanuelBodySkinMaterial) {
+      EmanuelBodySkinMaterial = LoadObject<UMaterialInterface>(
+          nullptr,
+          TEXT("/Game/MetaHumans/Emanuel/Materials/M_BodySynthesized.M_BodySynthesized"));
+      if (!EmanuelBodySkinMaterial && Body->GetNumMaterials() > 0) {
+        EmanuelBodySkinMaterial = Body->GetMaterial(0);
+      }
+    }
+  }
+
+  auto ApplyEmanuelSkin = [this, Body](float HideScaleValue) {
     if (!Body) {
       return;
     }
     const int32 NumMats = Body->GetNumMaterials();
     for (int32 MatIdx = 0; MatIdx < NumMats; ++MatIdx) {
-      UMaterialInstanceDynamic *DynBody =
-          Cast<UMaterialInstanceDynamic>(Body->GetMaterial(MatIdx));
-      if (!DynBody && Body->GetMaterial(MatIdx)) {
-        DynBody = Body->CreateAndSetMaterialInstanceDynamic(MatIdx);
+      UMaterialInstanceDynamic *DynBody = nullptr;
+      if (EmanuelBodySkinMaterial) {
+        DynBody = UMaterialInstanceDynamic::Create(EmanuelBodySkinMaterial, Body);
+        if (DynBody) {
+          Body->SetMaterial(MatIdx, DynBody);
+        }
+      } else {
+        DynBody = Cast<UMaterialInstanceDynamic>(Body->GetMaterial(MatIdx));
+        if (!DynBody && Body->GetMaterial(MatIdx)) {
+          DynBody = Body->CreateAndSetMaterialInstanceDynamic(MatIdx);
+        }
       }
       if (DynBody) {
-        DynBody->SetScalarParameterValue(TEXT("BodyHideScale"), ScaleValue);
+        DynBody->SetScalarParameterValue(TEXT("BodyHideScale"), HideScaleValue);
       }
     }
   };
 
   const bool bExposed = IsRightArmExposed();
 
-  // 1. Atualiza BodyHideScale na malha do corpo: 0.0f quando exposto (revela a
-  // pele real do antebraço e fossa cubital)
-  SetBodyHideScale(bExposed ? 0.0f : 1.0f);
+  // 1. Troca a malha do Body para a versão com antebraços completos (Kellan) quando exposto,
+  // mantendo a pele real do Emanuel e BodyHideScale = 0.0f.
+  if (Body) {
+    if (bExposed) {
+      USkeletalMesh *FullArmsBodyMesh = LoadObject<USkeletalMesh>(
+          nullptr,
+          TEXT("/Game/MetaHumans/Kellan/Male/Medium/NormalWeight/Body/m_med_nrw_body.m_med_nrw_body"));
+      if (FullArmsBodyMesh && Body->GetSkeletalMeshAsset() != FullArmsBodyMesh) {
+        Body->SetSkeletalMesh(FullArmsBodyMesh, false);
+      } else if (!FullArmsBodyMesh) {
+        UE_LOG(LogTemp, Error,
+               TEXT("ApplyClothingVisuals: Falha ao carregar malha com antebracos do Kellan."));
+      }
+      ApplyEmanuelSkin(0.0f);
+    } else {
+      if (OriginalBodyMesh && Body->GetSkeletalMeshAsset() != OriginalBodyMesh) {
+        Body->SetSkeletalMesh(OriginalBodyMesh, false);
+      }
+      ApplyEmanuelSkin(1.0f);
+    }
+  }
 
-  // 2. Controla a vestimenta superior (Tops/Hoodie)
+  // 2. Controla a vestimenta superior (Tops/Hoodie) e sincroniza com BodyAnim no mesmo frame
+  if (Body) {
+    if (UPatientAnimInstance *BodyAnim =
+            Cast<UPatientAnimInstance>(Body->GetAnimInstance())) {
+      BodyAnim->bRightSleeveRolledUp = bExposed;
+    }
+  }
+
   if (Tops && Body) {
-    // Se ainda estiver com LeaderPoseComponent ou sem UPatientAnimInstance,
-    // inicializa cópia procedural
-    if (Tops->LeaderPoseComponent.IsValid() ||
-        !Cast<UPatientAnimInstance>(Tops->GetAnimInstance())) {
-      Tops->SetLeaderPoseComponent(nullptr);
-      Tops->AddTickPrerequisiteComponent(Body);
-      Tops->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-      Tops->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
+    if (bExposed) {
+      // Desativa PostProcessAnimBP do Body na Etapa 9 para que m_med_nrw_animbp não
+      // sobrescreva o Swing-Twist nem o LeftSkinTuck do antebraço esquerdo.
+      Body->SetDisablePostProcessBlueprint(true);
+      Body->SetTickGroup(ETickingGroup::TG_PrePhysics);
+
+      if (Tops->LeaderPoseComponent.IsValid() ||
+          !Cast<UPatientAnimInstance>(Tops->GetAnimInstance())) {
+        Tops->SetLeaderPoseComponent(nullptr);
+        Tops->AttachToComponent(
+            Body, FAttachmentTransformRules::SnapToTargetIncludingScale);
+        Tops->SetRelativeTransform(FTransform::Identity);
+        Tops->SetDisablePostProcessBlueprint(true);
+        Tops->VisibilityBasedAnimTickOption =
+            EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+        Tops->SetTickGroup(ETickingGroup::TG_PostUpdateWork);
+        Tops->SetComponentTickEnabled(true);
+        Tops->AddTickPrerequisiteComponent(Body);
+        Tops->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+        Tops->SetAnimInstanceClass(UPatientAnimInstance::StaticClass());
+        if (!Tops->GetAnimInstance()) {
+          Tops->InitAnim(true);
+        }
+      }
+
+      if (UPatientAnimInstance *TopsAnim =
+              Cast<UPatientAnimInstance>(Tops->GetAnimInstance())) {
+        TopsAnim->bIsClothingInstance = true;
+        TopsAnim->SourceMesh = Body;
+        TopsAnim->bRightSleeveRolledUp = true;
+      }
+    } else {
+      Body->SetDisablePostProcessBlueprint(false);
+      Tops->SetTickGroup(ETickingGroup::TG_PrePhysics);
+      if (UPatientAnimInstance *TopsAnim =
+              Cast<UPatientAnimInstance>(Tops->GetAnimInstance())) {
+        TopsAnim->bRightSleeveRolledUp = false;
+      }
+      if (Tops->LeaderPoseComponent.Get() != Body) {
+        Tops->SetLeaderPoseComponent(Body);
+      }
     }
 
-    UPatientAnimInstance *TopsAnim =
-        Cast<UPatientAnimInstance>(Tops->GetAnimInstance());
-    if (TopsAnim) {
-      TopsAnim->bIsClothingInstance = true;
-      TopsAnim->SourceMesh = Body;
-      TopsAnim->bRightSleeveRolledUp = bExposed;
-    }
+    UE_LOG(LogTemp, Warning,
+           TEXT("ApplyClothingVisuals: BodyMeshAsset=%s Tops=%s Exposed=%s "
+                "LeaderPose=%s"),
+           Body->GetSkeletalMeshAsset() ? *Body->GetSkeletalMeshAsset()->GetName() : TEXT("NULL"),
+           *Tops->GetName(),
+           bExposed ? TEXT("SIM") : TEXT("NAO"),
+           Tops->LeaderPoseComponent.IsValid() ? TEXT("ATIVO") : TEXT("NONE"));
 
     Tops->SetVisibility(ClothingState != EPatientClothingState::TopsHidden);
+  } else {
+    UE_LOG(LogTemp, Error,
+           TEXT("ApplyClothingVisuals: Falha ao resolver malhas! Tops=%s Body=%s"),
+           Tops ? *Tops->GetName() : TEXT("NULL"),
+           Body ? *Body->GetName() : TEXT("NULL"));
   }
 }
 
@@ -357,59 +473,9 @@ void UPatientProcedureComponent::UpdateTourniquetVisual() {
 }
 
 void UPatientProcedureComponent::UpdateRolledSleeveCuffVisual() {
-  const bool bShowCuff = (ClothingState == EPatientClothingState::SleeveRolledUp);
-  USkeletalMeshComponent *Body = BodyMesh.Get();
-  if (!Body) {
-    return;
-  }
-
-  if (!bShowCuff) {
-    if (RolledSleeveCuffMesh) {
-      RolledSleeveCuffMesh->SetVisibility(false);
-    }
-    return;
-  }
-
-  if (!RolledSleeveCuffMesh && GetOwner()) {
-    RolledSleeveCuffMesh = NewObject<UStaticMeshComponent>(
-        GetOwner(), TEXT("RolledSleeveCuffMesh"));
-    if (RolledSleeveCuffMesh) {
-      RolledSleeveCuffMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-      if (UStaticMesh *CylMesh = LoadObject<UStaticMesh>(
-              nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"))) {
-        RolledSleeveCuffMesh->SetStaticMesh(CylMesh);
-      }
-      RolledSleeveCuffMesh->AttachToComponent(
-          Body, FAttachmentTransformRules::KeepWorldTransform);
-      RolledSleeveCuffMesh->RegisterComponent();
-
-      if (UMaterialInterface *BaseMat = LoadObject<UMaterialInterface>(
-              nullptr, TEXT("/Engine/BasicShapes/"
-                            "BasicShapeMaterial.BasicShapeMaterial"))) {
-        UMaterialInstanceDynamic *DynCuff =
-            UMaterialInstanceDynamic::Create(BaseMat, RolledSleeveCuffMesh);
-        if (DynCuff) {
-          // Azul do moletom do Emanuel para simular a dobra da manga arregaçada
-          DynCuff->SetVectorParameterValue(
-              TEXT("Color"), FLinearColor(0.08f, 0.28f, 0.38f, 1.0f));
-          RolledSleeveCuffMesh->SetMaterial(0, DynCuff);
-        }
-      }
-    }
-  }
-
-  if (RolledSleeveCuffMesh && Body->DoesSocketExist(TEXT("upperarm_r")) &&
-      Body->DoesSocketExist(TEXT("lowerarm_r"))) {
-    const FVector UpperLoc = Body->GetSocketLocation(TEXT("upperarm_r"));
-    const FVector LowerLoc = Body->GetSocketLocation(TEXT("lowerarm_r"));
-    // Meio do bíceps (0.56), acima do garrote (0.32)
-    const FVector CuffLoc = FMath::Lerp(LowerLoc, UpperLoc, 0.56f);
-    const FVector ArmAxis = (LowerLoc - UpperLoc).GetSafeNormal();
-    const FRotator CuffRot = FRotationMatrix::MakeFromZ(ArmAxis).Rotator();
-
-    RolledSleeveCuffMesh->SetWorldLocationAndRotation(CuffLoc, CuffRot);
-    RolledSleeveCuffMesh->SetWorldScale3D(FVector(0.115f, 0.115f, 0.045f));
-    RolledSleeveCuffMesh->SetVisibility(true);
+  // Enquanto a manga comprida estiver inteira no casaco, mantém o cilindro auxiliar oculto
+  if (RolledSleeveCuffMesh) {
+    RolledSleeveCuffMesh->SetVisibility(false);
   }
 }
 

@@ -85,7 +85,11 @@ private:
   bool bIsFaceInstance = false;
   bool bIsClothingInstance = false;
   bool bRightSleeveRolledUp = false;
+  bool bWasRightSleeveRolledUp = false;
+  bool bSleevePullActive = false;
+  float SleevePullTime = 0.0f;
   float RightSleeveRollAlpha = 0.0f;
+  float LeftSleeveTuckAlpha = 0.0f;
 
   // Cópia de pose de ossos do corpo quando executando na malha Face ou
   // Vestimenta (Tops)

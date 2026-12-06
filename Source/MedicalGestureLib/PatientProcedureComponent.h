@@ -336,6 +336,12 @@ private:
   TWeakObjectPtr<USkeletalMeshComponent> BodyMesh;
 
   UPROPERTY(Transient)
+  TObjectPtr<USkeletalMesh> OriginalBodyMesh = nullptr;
+
+  UPROPERTY(Transient)
+  TObjectPtr<UMaterialInterface> EmanuelBodySkinMaterial = nullptr;
+
+  UPROPERTY(Transient)
   TObjectPtr<class UStaticMeshComponent> TourniquetBandMesh = nullptr;
 
   UPROPERTY(Transient)
@@ -350,4 +356,5 @@ private:
   bool bHasActivatedArmPose = false;
 
   bool bWarnedTourniquetOvertime = false;
+  float SleeveLookTimer = 0.0f;
 };

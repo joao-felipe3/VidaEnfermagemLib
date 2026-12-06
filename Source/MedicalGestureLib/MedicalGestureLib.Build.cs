@@ -12,6 +12,7 @@ public class MedicalGestureLib : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"AnimationCore",
 			"InputCore",
 			"HTTP",
 			"Json",

@@ -7,6 +7,7 @@
 #include "BonePose.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "TwoBoneIK.h"
 
 namespace {
 const FName Spine1Bone = TEXT("Spine1");
@@ -164,9 +165,32 @@ void FPatientAnimInstanceProxy::Update(float DeltaSeconds) {
         Length > 0.0f ? FMath::Fmod(PoseTime + DeltaSeconds, Length) : 0.0f;
   }
 
-  const float TargetSleeveAlpha = bRightSleeveRolledUp ? 1.0f : 0.0f;
-  RightSleeveRollAlpha =
-      FMath::FInterpTo(RightSleeveRollAlpha, TargetSleeveAlpha, DeltaSeconds, 2.5f);
+  if (bRightSleeveRolledUp && !bWasRightSleeveRolledUp) {
+    bSleevePullActive = true;
+    SleevePullTime = 0.0f;
+  }
+
+  if (!bRightSleeveRolledUp) {
+    bSleevePullActive = false;
+    SleevePullTime = 0.0f;
+    RightSleeveRollAlpha =
+        FMath::FInterpTo(RightSleeveRollAlpha, 0.0f, DeltaSeconds, 4.0f);
+  } else {
+    if (bSleevePullActive) {
+      SleevePullTime += DeltaSeconds;
+      if (SleevePullTime >= 2.50f) {
+        bSleevePullActive = false;
+      }
+      RightSleeveRollAlpha = FMath::SmoothStep(0.62f, 1.55f, SleevePullTime);
+    } else {
+      RightSleeveRollAlpha = 1.0f;
+    }
+  }
+  bWasRightSleeveRolledUp = bRightSleeveRolledUp;
+
+  LeftSleeveTuckAlpha =
+      FMath::FInterpTo(LeftSleeveTuckAlpha, bRightSleeveRolledUp ? 1.0f : 0.0f,
+                       DeltaSeconds, 8.0f);
 
   // Movimentos oculares dinâmicos: sacadas comunicativas na fala vs escuta e
   // aversão cognitiva Durante a fala (Speech > 0.02f), os olhos escaneiam o
@@ -260,59 +284,150 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
           const int32 *Value = BoneMapToSource.Find(MeshBoneIndex.GetInt());
           if (Value && SourceMeshTransformArray.IsValidIndex(*Value)) {
             const int32 SourceBoneIndex = *Value;
-            const int32 ParentIndex = SrcRef.GetParentIndex(SourceBoneIndex);
-            const FCompactPoseBoneIndex MyParentIndex =
+
+            // Encontra o ancestral mais próximo na malha de destino que também
+            // existe na malha fonte (Body), evitando erro de espaço relativo
+            // quando o esqueleto da roupa omite corrective roots.
+            int32 ParentSourceIndex = INDEX_NONE;
+            FCompactPoseBoneIndex WalkParent =
                 PoseBones.GetParentBoneIndex(PoseBoneIndex);
-            if (SourceMeshTransformArray.IsValidIndex(ParentIndex) &&
-                MyParentIndex != INDEX_NONE) {
-              const FTransform &ParentTransform =
-                  SourceMeshTransformArray[ParentIndex];
-              const FTransform &ChildTransform =
+            while (WalkParent != INDEX_NONE) {
+              const FMeshPoseBoneIndex ParentMeshIdx =
+                  PoseBones.MakeMeshPoseIndex(WalkParent);
+              if (const int32 *FoundParentSrc =
+                      BoneMapToSource.Find(ParentMeshIdx.GetInt())) {
+                if (SourceMeshTransformArray.IsValidIndex(*FoundParentSrc)) {
+                  ParentSourceIndex = *FoundParentSrc;
+                  break;
+                }
+              }
+              WalkParent = PoseBones.GetParentBoneIndex(WalkParent);
+            }
+
+            if (ParentSourceIndex != INDEX_NONE) {
+              FTransform ParentTransform =
+                  SourceMeshTransformArray[ParentSourceIndex];
+              FTransform ChildTransform =
                   SourceMeshTransformArray[SourceBoneIndex];
+              if (bIsClothingInstance) {
+                ParentTransform.SetScale3D(FVector::OneVector);
+                ChildTransform.SetScale3D(FVector::OneVector);
+              }
               Output.Pose[PoseBoneIndex] =
                   ChildTransform.GetRelativeTransform(ParentTransform);
             } else {
-              Output.Pose[PoseBoneIndex] =
+              FTransform ChildTransform =
                   SourceMeshTransformArray[SourceBoneIndex];
+              if (bIsClothingInstance) {
+                ChildTransform.SetScale3D(FVector::OneVector);
+              }
+              Output.Pose[PoseBoneIndex] = ChildTransform;
+            }
+
+            // A vestimenta preserva escala 1.0 para nunca herdar acomodações de
+            // pele do Body.
+            if (bIsClothingInstance) {
+              Output.Pose[PoseBoneIndex].SetScale3D(FVector::OneVector);
             }
           }
         }
       }
 
       // Se for instância de vestimenta (Tops) e a manga direita estiver
-      // arregaçada, encolhe suavemente e recua os ossos do antebraço e mão para
-      // que o tecido deslize acima do cotovelo, revelando o braço do MetaHuman
-      if (bIsClothingInstance && RightSleeveRollAlpha > 0.001f) {
+      // arregaçada, recua progressivamente os segmentos do punho até o bíceps
+      // em sincronia com o deslizamento da mão esquerda.
+      if (bIsClothingInstance &&
+          (RightSleeveRollAlpha > 0.001f || LeftSleeveTuckAlpha > 0.001f)) {
         const float SmoothRoll =
             FMath::SmoothStep(0.0f, 1.0f, RightSleeveRollAlpha);
-        const float SleeveScale = FMath::Lerp(1.0f, 0.0001f, SmoothRoll);
 
-        static const FName SleeveBonesToHide[] = {
-            TEXT("lowerarm_r"),
-            TEXT("lowerarm_twist_01_r"),
-            TEXT("lowerarm_twist_02_r"),
-            TEXT("lowerarm_correctiveRoot_r"),
-            TEXT("lowerarm_bck_r"),
-            TEXT("lowerarm_fwd_r"),
-            TEXT("lowerarm_in_r"),
-            TEXT("lowerarm_out_r"),
-            TEXT("wrist_inner_r"),
-            TEXT("wrist_outer_r"),
-            TEXT("hand_r"),
-            TEXT("upperarm_twist_02_r")};
-
-        for (const FName &SleeveBone : SleeveBonesToHide) {
-          const int32 BoneIdx =
-              PoseBones.GetPoseBoneIndexForBoneName(SleeveBone);
+        auto ApplySleeveSegment = [&](FName BoneName, float SegmentAlpha) {
+          if (SegmentAlpha <= 0.001f) {
+            return;
+          }
+          const int32 BoneIdx = PoseBones.GetPoseBoneIndexForBoneName(BoneName);
           if (BoneIdx != INDEX_NONE) {
             const FCompactPoseBoneIndex CompactIdx =
                 PoseBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIdx));
             if (CompactIdx != INDEX_NONE) {
-              Output.Pose[CompactIdx].SetScale3D(FVector(SleeveScale));
-              if (SleeveBone == TEXT("lowerarm_r")) {
+              const float SegScale = FMath::Lerp(1.0f, 0.0001f, SegmentAlpha);
+              Output.Pose[CompactIdx].SetScale3D(FVector(SegScale));
+            }
+          }
+        };
+
+        if (SmoothRoll > 0.001f) {
+          const float WristRoll = FMath::SmoothStep(0.00f, 0.40f, SmoothRoll);
+          const float DistalRoll = FMath::SmoothStep(0.15f, 0.65f, SmoothRoll);
+          const float ProxRoll = FMath::SmoothStep(0.35f, 0.85f, SmoothRoll);
+          const float ElbowRoll = FMath::SmoothStep(0.45f, 1.00f, SmoothRoll);
+          const float BicepsRoll = FMath::SmoothStep(0.55f, 1.00f, SmoothRoll);
+
+          for (FName BoneName :
+               {TEXT("hand_r"), TEXT("wrist_inner_r"), TEXT("wrist_outer_r")}) {
+            ApplySleeveSegment(BoneName, WristRoll);
+          }
+          ApplySleeveSegment(TEXT("lowerarm_twist_01_r"), DistalRoll);
+          ApplySleeveSegment(TEXT("lowerarm_twist_02_r"), ProxRoll);
+
+          for (FName BoneName :
+               {TEXT("lowerarm_r"), TEXT("lowerarm_correctiveRoot_r"),
+                TEXT("lowerarm_bck_r"), TEXT("lowerarm_fwd_r"),
+                TEXT("lowerarm_in_r"), TEXT("lowerarm_out_r")}) {
+            ApplySleeveSegment(BoneName, ElbowRoll);
+          }
+
+          if (ElbowRoll > 0.001f) {
+            const int32 LowerIdx =
+                PoseBones.GetPoseBoneIndexForBoneName(TEXT("lowerarm_r"));
+            if (LowerIdx != INDEX_NONE) {
+              const FCompactPoseBoneIndex CompactIdx =
+                  PoseBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(LowerIdx));
+              if (CompactIdx != INDEX_NONE) {
                 Output.Pose[CompactIdx].SetTranslation(
                     Output.Pose[CompactIdx].GetTranslation() *
-                    FMath::Lerp(1.0f, 0.45f, SmoothRoll));
+                    FMath::Lerp(1.0f, 0.36f, ElbowRoll));
+              }
+            }
+          }
+
+          // Recolhe os ossos distais do bíceps para dentro do contorno do braço
+          // evitando sobras laterais da manga sobre a pele
+          if (BicepsRoll > 0.001f) {
+            auto ScaleSleeveBiceps = [&](FName BoneName, float TargetScale) {
+              const int32 Idx = PoseBones.GetPoseBoneIndexForBoneName(BoneName);
+              if (Idx != INDEX_NONE) {
+                const FCompactPoseBoneIndex CompactIdx =
+                    PoseBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Idx));
+                if (CompactIdx != INDEX_NONE) {
+                  Output.Pose[CompactIdx].SetScale3D(
+                      FVector(FMath::Lerp(1.0f, TargetScale, BicepsRoll)));
+                }
+              }
+            };
+            ScaleSleeveBiceps(TEXT("upperarm_twist_02_r"), 0.32f);
+            ScaleSleeveBiceps(TEXT("upperarm_twistCor_02_r"), 0.30f);
+            ScaleSleeveBiceps(TEXT("upperarm_bicep_r"), 0.48f);
+            ScaleSleeveBiceps(TEXT("upperarm_tricep_r"), 0.45f);
+          }
+        }
+
+        // Garante leve folga na manga esquerda do moletom sobre o antebraço
+        // esquerdo
+        if (LeftSleeveTuckAlpha > 0.001f) {
+          const float LeftSleeveEase =
+              FMath::Lerp(1.0f, 1.07f, LeftSleeveTuckAlpha);
+          for (FName LeftSleeveBone :
+               {TEXT("lowerarm_twist_01_l"), TEXT("lowerarm_twist_02_l"),
+                TEXT("lowerarm_bck_l"), TEXT("lowerarm_fwd_l"),
+                TEXT("lowerarm_in_l"), TEXT("lowerarm_out_l")}) {
+            const int32 BoneIdx =
+                PoseBones.GetPoseBoneIndexForBoneName(LeftSleeveBone);
+            if (BoneIdx != INDEX_NONE) {
+              const FCompactPoseBoneIndex CompactIdx =
+                  PoseBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIdx));
+              if (CompactIdx != INDEX_NONE) {
+                Output.Pose[CompactIdx].SetScale3D(FVector(LeftSleeveEase));
               }
             }
           }
@@ -327,8 +442,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
         PoseData, FAnimExtractContext(static_cast<double>(PoseTime), false,
                                       FDeltaTimeRecord(), true));
 
-    // Se houver ArmOverlayPose (ex.: Sitted_Ajustado) ou CollectionArmPose (ex.: Sitted_Collecting_Closed),
-    // sobrepõe e interpola realisticamente o braço direito na cadeira/calha de coleta.
+    // Se houver ArmOverlayPose (ex.: Sitted_Ajustado) ou CollectionArmPose
+    // (ex.: Sitted_Collecting_Closed), sobrepõe e interpola realisticamente o
+    // braço direito na cadeira/calha de coleta.
     if (ArmOverlayPose || CollectionArmPose) {
       FPoseContext RestContext(Output);
       if (ArmOverlayPose) {
@@ -349,7 +465,8 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
       const FBoneContainer &Bones = Output.Pose.GetBoneContainer();
       const float Alpha = FMath::Clamp(ArmCollectionAlpha, 0.0f, 1.0f);
 
-      auto FindArmCompactBone = [&Bones](FName BoneName) -> FCompactPoseBoneIndex {
+      auto FindArmCompactBone =
+          [&Bones](FName BoneName) -> FCompactPoseBoneIndex {
         const int32 BoneIdx = Bones.GetPoseBoneIndexForBoneName(BoneName);
         if (BoneIdx != INDEX_NONE) {
           return Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIdx));
@@ -387,9 +504,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
         const FCompactPoseBoneIndex CompactIdx = FindArmCompactBone(BoneName);
         if (CompactIdx != INDEX_NONE) {
           if (CollectionArmPose && ArmOverlayPose) {
-            Output.Pose[CompactIdx] = BlendBoneTransforms(
-                RestContext.Pose[CompactIdx], CollectContext.Pose[CompactIdx],
-                Alpha);
+            Output.Pose[CompactIdx] =
+                BlendBoneTransforms(RestContext.Pose[CompactIdx],
+                                    CollectContext.Pose[CompactIdx], Alpha);
           } else if (CollectionArmPose && Alpha > 0.5f) {
             Output.Pose[CompactIdx] = CollectContext.Pose[CompactIdx];
           } else if (ArmOverlayPose) {
@@ -398,14 +515,19 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
         }
       }
 
-      // Corrective/twist bones do braço e ombro: em Alpha=1 usam a RefPose limpa
-      // para evitar torções ou estrangulamentos herdados do retargeter.
+      // Corrective/twist bones do braço e ombro: em Alpha=1 usam a RefPose
+      // limpa para evitar torções ou estrangulamentos herdados do retargeter.
       static const FName CorrectiveArmBoneNames[] = {
-          TEXT("upperarm_twist_01_r"),       TEXT("upperarm_twist_02_r"),
-          TEXT("upperarm_bck_r"),            TEXT("upperarm_fwd_r"),
-          TEXT("upperarm_in_r"),             TEXT("upperarm_out_r"),
-          TEXT("lowerarm_correctiveRoot_r"), TEXT("lowerarm_bck_r"),
-          TEXT("lowerarm_fwd_r"),            TEXT("lowerarm_in_r"),
+          TEXT("upperarm_twist_01_r"),
+          TEXT("upperarm_twist_02_r"),
+          TEXT("upperarm_bck_r"),
+          TEXT("upperarm_fwd_r"),
+          TEXT("upperarm_in_r"),
+          TEXT("upperarm_out_r"),
+          TEXT("lowerarm_correctiveRoot_r"),
+          TEXT("lowerarm_bck_r"),
+          TEXT("lowerarm_fwd_r"),
+          TEXT("lowerarm_in_r"),
           TEXT("lowerarm_out_r")};
 
       for (const FName &BoneName : CorrectiveArmBoneNames) {
@@ -441,8 +563,9 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
           const FTransform LowerRef = Bones.GetRefPoseTransform(LowerArmIdx);
           const FTransform HandRef = Bones.GetRefPoseTransform(HandIdx);
 
-          // Suaviza desvios/torções excessivas do punho herdadas do retargeter em hand_r,
-          // mantendo 35% da pose de coleta sobre a RefPose reta do punho.
+          // Suaviza desvios/torções excessivas do punho herdadas do retargeter
+          // em hand_r, mantendo 35% da pose de coleta sobre a RefPose reta do
+          // punho.
           {
             FQuat HandRefRot = HandRef.GetRotation();
             FQuat HandCollectRot = CollectContext.Pose[HandIdx].GetRotation();
@@ -450,8 +573,7 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
               HandCollectRot = -HandCollectRot;
             }
             const FQuat CleanCollectHandRot =
-                FQuat::Slerp(HandRefRot, HandCollectRot, 0.35f)
-                    .GetNormalized();
+                FQuat::Slerp(HandRefRot, HandCollectRot, 0.35f).GetNormalized();
 
             if (ArmOverlayPose != nullptr) {
               FQuat RestHandRot = RestContext.Pose[HandIdx].GetRotation();
@@ -486,13 +608,38 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
           const FQuat Q_transfer =
               FQuat::Slerp(FQuat::Identity, Q_twist, Alpha).GetNormalized();
 
-          // Remove o twist axial do cotovelo (lowerarm_r) e transfere para a mão (hand_r)
+          // Remove o twist axial do cotovelo (lowerarm_r) e transfere para a
+          // mão (hand_r)
           Output.Pose[LowerArmIdx].SetRotation(
               (Output.Pose[LowerArmIdx].GetRotation() * Q_transfer.Inverse())
                   .GetNormalized());
           Output.Pose[HandIdx].SetRotation(
               (Q_transfer * Output.Pose[HandIdx].GetRotation())
                   .GetNormalized());
+
+          // Engrossamento muscular natural aplicado apenas nos ossos folha
+          // (twists e corretivos) para manter a cadeia estrutural (lowerarm_r /
+          // hand_r) em escala 1.0 sem desalinhar a roupa.
+          int32 LongAxisIdx = 0;
+          const FVector HandRefLoc = HandRef.GetLocation();
+          if (FMath::Abs(HandRefLoc.Y) > FMath::Abs(HandRefLoc.X) &&
+              FMath::Abs(HandRefLoc.Y) >= FMath::Abs(HandRefLoc.Z)) {
+            LongAxisIdx = 1;
+          } else if (FMath::Abs(HandRefLoc.Z) > FMath::Abs(HandRefLoc.X) &&
+                     FMath::Abs(HandRefLoc.Z) > FMath::Abs(HandRefLoc.Y)) {
+            LongAxisIdx = 2;
+          }
+
+          auto MakeRadialScale = [LongAxisIdx](float LongScale,
+                                               float RadialScale) -> FVector {
+            FVector S(RadialScale, RadialScale, RadialScale);
+            S[LongAxisIdx] = LongScale;
+            return S;
+          };
+
+          const float TwistRadialExtra = FMath::Lerp(1.0f, 1.15f, Alpha);
+          const FVector LowerTwistScale =
+              MakeRadialScale(1.0f, TwistRadialExtra);
 
           float Twist01Frac = 0.0f;
           float Twist02Frac = 0.0f;
@@ -506,14 +653,16 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
             const FTransform TwistRef = Bones.GetRefPoseTransform(TwistIdx);
 
             // Só aplica PartialTwist se o osso for filho direto de lowerarm_r.
-            // Se for filho de hand_r, já herda 100% da rotação da mão e deve ficar em RefPose.
+            // Se for filho de hand_r, já herda 100% da rotação da mão e deve
+            // ficar em RefPose.
             const bool bIsChildOfLowerArm =
                 (Bones.GetParentBoneIndex(TwistIdx) == LowerArmIdx);
             FTransform TargetTwist = TwistRef;
             if (bIsChildOfLowerArm) {
               const float Dist =
                   FVector::DotProduct(TwistRef.GetLocation(), BoneAxis);
-              const float Fraction = FMath::Clamp(Dist / ForearmLen, 0.0f, 1.0f);
+              const float Fraction =
+                  FMath::Clamp(Dist / ForearmLen, 0.0f, 1.0f);
               if (i == 0) {
                 Twist01Frac = Fraction;
               } else if (i == 1) {
@@ -532,6 +681,36 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
                   RestContext.Pose[TwistIdx], TargetTwist, Alpha);
             } else {
               Output.Pose[TwistIdx] = TargetTwist;
+            }
+
+            // Aplica o ganho de espessura radial nos twist bones do antebraço
+            // (i < 2)
+            if (i < 2) {
+              Output.Pose[TwistIdx].SetScale3D(
+                  Output.Pose[TwistIdx].GetScale3D() * LowerTwistScale);
+            }
+          }
+
+          // Reforça levemente a espessura radial do bíceps e dos corretivos do
+          // cotovelo
+          const FVector BicepsTwistScale =
+              MakeRadialScale(1.0f, FMath::Lerp(1.0f, 1.14f, Alpha));
+          for (FName BicepsBone :
+               {TEXT("upperarm_twist_01_r"), TEXT("upperarm_twist_02_r")}) {
+            const FCompactPoseBoneIndex Idx = FindArmCompactBone(BicepsBone);
+            if (Idx != INDEX_NONE) {
+              Output.Pose[Idx].SetScale3D(Output.Pose[Idx].GetScale3D() *
+                                          BicepsTwistScale);
+            }
+          }
+          const float ElbowCorrectiveScale = FMath::Lerp(1.0f, 1.12f, Alpha);
+          for (FName ElbowBone :
+               {TEXT("lowerarm_bck_r"), TEXT("lowerarm_fwd_r"),
+                TEXT("lowerarm_in_r"), TEXT("lowerarm_out_r")}) {
+            const FCompactPoseBoneIndex Idx = FindArmCompactBone(ElbowBone);
+            if (Idx != INDEX_NONE) {
+              Output.Pose[Idx].SetScale3D(Output.Pose[Idx].GetScale3D() *
+                                          ElbowCorrectiveScale);
             }
           }
 
@@ -553,10 +732,31 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
           }
         }
       } else if (ArmOverlayPose != nullptr) {
-        for (FCompactPoseBoneIndex Idx : {LowerTwist01Idx, LowerTwist02Idx,
-                                          WristInnerIdx, WristOuterIdx}) {
+        for (FCompactPoseBoneIndex Idx :
+             {LowerTwist01Idx, LowerTwist02Idx, WristInnerIdx, WristOuterIdx}) {
           if (Idx != INDEX_NONE) {
             Output.Pose[Idx] = RestContext.Pose[Idx];
+          }
+        }
+      }
+      // Evita que a pele do braço esquerdo atravesse a manga esquerda do
+      // moletom: afina apenas os ossos folha do braço esquerdo (sem alterar
+      // escala/posição estrutural de lowerarm_l ou hand_l).
+      if (LeftSleeveTuckAlpha > 0.001f) {
+        const float LeftSkinTuck =
+            FMath::Lerp(1.0f, 0.50f, LeftSleeveTuckAlpha);
+        for (FName LeftTuckBone :
+             {TEXT("upperarm_twist_01_l"), TEXT("upperarm_twist_02_l"),
+              TEXT("lowerarm_twist_01_l"), TEXT("lowerarm_twist_02_l"),
+              TEXT("lowerarm_bck_l"), TEXT("lowerarm_fwd_l"),
+              TEXT("lowerarm_in_l"), TEXT("lowerarm_out_l"),
+              TEXT("upperarm_bck_l"), TEXT("upperarm_fwd_l"),
+              TEXT("upperarm_in_l"), TEXT("upperarm_out_l"),
+              TEXT("wrist_inner_l"), TEXT("wrist_outer_l")}) {
+          const FCompactPoseBoneIndex Idx = FindArmCompactBone(LeftTuckBone);
+          if (Idx != INDEX_NONE) {
+            Output.Pose[Idx].SetScale3D(Output.Pose[Idx].GetScale3D() *
+                                        LeftSkinTuck);
           }
         }
       }
@@ -1198,7 +1398,7 @@ bool FPatientAnimInstanceProxy::Evaluate(FPoseContext &Output) {
   SetFaceCurve(FName(TEXT("CTRL_C_eye_parallelLook.tx")), -NormEyeYaw, false);
   SetFaceCurve(FName(TEXT("CTRL_C_eye_parallelLook.ty")), NormEyePitch, false);
 
-  if (!bIsFaceInstance) {
+  if (!bIsFaceInstance && !bIsClothingInstance) {
     ApplyLook(Output);
   }
   return true;
@@ -1315,21 +1515,58 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext &Output) {
   SmoothedRelieved =
       FMath::FInterpTo(SmoothedRelieved, TargetRelieved, DeltaTime, 3.0f);
 
+  // Curvas da animação procedural da Etapa 9 (mão esquerda puxando a manga
+  // direita)
+  float SleeveGestureIKWeight = 0.0f;
+  float SleeveGesturePullAlpha = 0.0f;
+  float SleeveGestureReleaseWeight = 0.0f;
+  float SleeveGestureReachArc = 0.0f;
+  float SleeveGesturePinch = 0.0f;
+  if (bSleevePullActive && SleevePullTime < 2.50f) {
+    if (SleevePullTime < 0.65f) {
+      SleeveGestureIKWeight = FMath::SmoothStep(0.00f, 0.65f, SleevePullTime);
+    } else if (SleevePullTime < 1.75f) {
+      SleeveGestureIKWeight = 1.0f;
+    } else {
+      SleeveGestureIKWeight =
+          1.0f - FMath::SmoothStep(1.75f, 2.45f, SleevePullTime);
+    }
+
+    SleeveGesturePullAlpha = FMath::SmoothStep(0.62f, 1.55f, SleevePullTime);
+    SleeveGestureReleaseWeight =
+        FMath::SmoothStep(1.55f, 1.78f, SleevePullTime);
+    SleeveGestureReachArc =
+        FMath::Sin(FMath::Clamp(SleeveGestureIKWeight, 0.0f, 1.0f) * PI);
+
+    if (SleevePullTime < 0.40f) {
+      SleeveGesturePinch = -0.30f * FMath::Sin((SleevePullTime / 0.40f) * PI);
+    } else if (SleevePullTime < 0.65f) {
+      SleeveGesturePinch = FMath::SmoothStep(0.40f, 0.65f, SleevePullTime);
+    } else if (SleevePullTime < 1.55f) {
+      SleeveGesturePinch = 1.0f;
+    } else if (SleevePullTime < 1.80f) {
+      SleeveGesturePinch =
+          1.0f - FMath::SmoothStep(1.55f, 1.80f, SleevePullTime);
+    }
+  }
+
   // Postura do tronco acoplada à emoção: recuo em alerta/defensivo (-2.2°) ou
-  // leve atenção em dúvida (+0.8°)
+  // leve atenção em dúvida (+0.8°), mais inclinação/rotação sutil ao puxar a
+  // manga
   const float EmotionSpinePitch =
       (-2.2f * SmoothedDefensive) + (0.8f * SmoothedConfused);
 
-  const float TotalSpinePitch = (BreathCurve * 0.85f * SighFactor) +
-                                PosturePitch + EmotionSpinePitch +
-                                TorsoPitchOffset;
-  const float TotalSpineRoll = PostureRoll;
+  const float TotalSpinePitch =
+      (BreathCurve * 0.85f * SighFactor) + PosturePitch + EmotionSpinePitch +
+      TorsoPitchOffset - (4.5f * SleeveGestureIKWeight);
+  const float TotalSpineYaw = 9.0f * SleeveGestureIKWeight;
+  const float TotalSpineRoll = PostureRoll + (3.5f * SleeveGestureIKWeight);
   const float TotalBreathZ =
       ((BreathCurve + 1.0f) * 0.22f * SighFactor) + (SpeechShrug * 0.20f);
 
   if (Spine1 != INDEX_NONE && Spine2 != INDEX_NONE) {
     const FQuat SpineDelta = MakeComponentLookDelta(
-        TotalSpinePitch * 0.5f, 0.0f, TotalSpineRoll * 0.5f);
+        TotalSpinePitch * 0.5f, TotalSpineYaw * 0.5f, TotalSpineRoll * 0.5f);
 
     const FQuat Spine1ParentRot =
         CSPose.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Spine1))
@@ -1361,15 +1598,16 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext &Output) {
             .GetComponentSpaceTransform(Bones.GetParentBoneIndex(LeftShoulder))
             .GetRotation();
     FTransform &LeftShoulderLocal = Output.Pose[LeftShoulder];
-    const FQuat ShoulderDeltaL =
-        MakeComponentLookDelta(ClaviclePitch * 0.6f, 0.0f, 0.0f);
+    const FQuat ShoulderDeltaL = MakeComponentLookDelta(
+        (ClaviclePitch * 0.6f) - (4.0f * SleeveGestureIKWeight),
+        12.0f * SleeveGestureIKWeight, 0.0f);
     LeftShoulderLocal.SetRotation((LeftShoulderParentRot.Inverse() *
                                    ShoulderDeltaL * LeftShoulderParentRot *
                                    LeftShoulderLocal.GetRotation())
                                       .GetNormalized());
     LeftShoulderLocal.AddToTranslation(
         LeftShoulderParentRot.Inverse().RotateVector(
-            FVector(0.0f, 0.0f, ShoulderLiftZ)));
+            FVector(0.0f, 1.8f * SleeveGestureIKWeight, ShoulderLiftZ)));
 
     const FQuat RightShoulderParentRot =
         CSPose
@@ -1566,17 +1804,22 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext &Output) {
     }
   }
 
-  // Offsets manuais do braço direito: são aplicados no repouso e suavemente atenuados a zero
-  // conforme ArmCollectionAlpha sobe para 1.0, permitindo que o asset Sitted_Collecting_Closed
-  // guie a anatomia perfeita da coleta sem distorções nem gimbal lock.
-  const float ProceduralArmWeight = FMath::Clamp(1.0f - ArmCollectionAlpha, 0.0f, 1.0f);
+  // Offsets manuais do braço direito: são aplicados no repouso e suavemente
+  // atenuados a zero conforme ArmCollectionAlpha sobe para 1.0, permitindo que
+  // o asset Sitted_Collecting_Closed guie a anatomia perfeita da coleta sem
+  // distorções nem gimbal lock.
+  const float ProceduralArmWeight =
+      FMath::Clamp(1.0f - ArmCollectionAlpha, 0.0f, 1.0f);
 
   const FCompactPoseBoneIndex RightClavicle =
       FindBone({TEXT("RightShoulder"), TEXT("clavicle_r")});
-  if (RightClavicle != INDEX_NONE && !RightClavicleOffset.IsZero() && ProceduralArmWeight > 0.001f) {
+  if (RightClavicle != INDEX_NONE && !RightClavicleOffset.IsZero() &&
+      ProceduralArmWeight > 0.001f) {
     FTransform &ClavLocal = Output.Pose[RightClavicle];
-    const FQuat OffsetQuat = FQuat::Slerp(FQuat::Identity, RightClavicleOffset.Quaternion(), ProceduralArmWeight);
-    ClavLocal.SetRotation((ClavLocal.GetRotation() * OffsetQuat).GetNormalized());
+    const FQuat OffsetQuat = FQuat::Slerp(
+        FQuat::Identity, RightClavicleOffset.Quaternion(), ProceduralArmWeight);
+    ClavLocal.SetRotation(
+        (ClavLocal.GetRotation() * OffsetQuat).GetNormalized());
   }
 
   const FCompactPoseBoneIndex RightUpperArm =
@@ -1586,20 +1829,26 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext &Output) {
   const FCompactPoseBoneIndex RightHandBone =
       FindBone({TEXT("RightHand"), TEXT("hand_r")});
 
-  if (RightUpperArm != INDEX_NONE && !RightArmOffset.IsZero() && ProceduralArmWeight > 0.001f) {
+  if (RightUpperArm != INDEX_NONE && !RightArmOffset.IsZero() &&
+      ProceduralArmWeight > 0.001f) {
     FTransform &ArmLocal = Output.Pose[RightUpperArm];
-    const FQuat OffsetQuat = FQuat::Slerp(FQuat::Identity, RightArmOffset.Quaternion(), ProceduralArmWeight);
+    const FQuat OffsetQuat = FQuat::Slerp(
+        FQuat::Identity, RightArmOffset.Quaternion(), ProceduralArmWeight);
     ArmLocal.SetRotation((ArmLocal.GetRotation() * OffsetQuat).GetNormalized());
   }
-  if (RightLowerArm != INDEX_NONE && !RightForeArmOffset.IsZero() && ProceduralArmWeight > 0.001f) {
+  if (RightLowerArm != INDEX_NONE && !RightForeArmOffset.IsZero() &&
+      ProceduralArmWeight > 0.001f) {
     FTransform &ForeArmLocal = Output.Pose[RightLowerArm];
-    const FQuat OffsetQuat = FQuat::Slerp(FQuat::Identity, RightForeArmOffset.Quaternion(), ProceduralArmWeight);
+    const FQuat OffsetQuat = FQuat::Slerp(
+        FQuat::Identity, RightForeArmOffset.Quaternion(), ProceduralArmWeight);
     ForeArmLocal.SetRotation(
         (ForeArmLocal.GetRotation() * OffsetQuat).GetNormalized());
   }
-  if (RightHandBone != INDEX_NONE && !RightHandOffset.IsZero() && ProceduralArmWeight > 0.001f) {
+  if (RightHandBone != INDEX_NONE && !RightHandOffset.IsZero() &&
+      ProceduralArmWeight > 0.001f) {
     FTransform &HandLocal = Output.Pose[RightHandBone];
-    const FQuat OffsetQuat = FQuat::Slerp(FQuat::Identity, RightHandOffset.Quaternion(), ProceduralArmWeight);
+    const FQuat OffsetQuat = FQuat::Slerp(
+        FQuat::Identity, RightHandOffset.Quaternion(), ProceduralArmWeight);
     HandLocal.SetRotation(
         (HandLocal.GetRotation() * OffsetQuat).GetNormalized());
   }
@@ -1629,6 +1878,127 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext &Output) {
     const FQuat OffsetQuat = LeftHandOffset.Quaternion();
     HandLocal.SetRotation(
         (HandLocal.GetRotation() * OffsetQuat).GetNormalized());
+  }
+
+  // Two-Bone IK procedural do braço esquerdo puxando a manga do braço direito
+  // (Etapa 9)
+  if (SleeveGestureIKWeight > 0.001f && LeftUpperArm != INDEX_NONE &&
+      LeftLowerArm != INDEX_NONE && LeftHandBone != INDEX_NONE &&
+      RightUpperArm != INDEX_NONE && RightLowerArm != INDEX_NONE &&
+      RightHandBone != INDEX_NONE) {
+    FCSPose<FCompactPose> GestureCSPose;
+    GestureCSPose.InitPose(Output.Pose);
+
+    const FVector RightUpperPos =
+        GestureCSPose.GetComponentSpaceTransform(RightUpperArm).GetLocation();
+    const FVector RightLowerPos =
+        GestureCSPose.GetComponentSpaceTransform(RightLowerArm).GetLocation();
+    const FVector RightHandPos =
+        GestureCSPose.GetComponentSpaceTransform(RightHandBone).GetLocation();
+
+    // Ponto de pega desliza da barra da manga (perto do punho) até acima do
+    // cotovelo
+    FVector SleeveSlidePoint;
+    if (SleeveGesturePullAlpha < 0.50f) {
+      const FVector WristGrabPoint =
+          FMath::Lerp(RightLowerPos, RightHandPos, 0.78f);
+      SleeveSlidePoint = FMath::Lerp(WristGrabPoint, RightLowerPos,
+                                     SleeveGesturePullAlpha / 0.50f);
+    } else {
+      const FVector BicepsStopPoint =
+          FMath::Lerp(RightLowerPos, RightUpperPos, 0.52f);
+      SleeveSlidePoint = FMath::Lerp(RightLowerPos, BicepsStopPoint,
+                                     (SleeveGesturePullAlpha - 0.50f) / 0.50f);
+    }
+
+    FTransform UpperL_CS =
+        GestureCSPose.GetComponentSpaceTransform(LeftUpperArm);
+    FTransform LowerL_CS =
+        GestureCSPose.GetComponentSpaceTransform(LeftLowerArm);
+    FTransform HandL_CS =
+        GestureCSPose.GetComponentSpaceTransform(LeftHandBone);
+
+    const FQuat OrigUpperL_LocalRot = Output.Pose[LeftUpperArm].GetRotation();
+    const FQuat OrigLowerL_LocalRot = Output.Pose[LeftLowerArm].GetRotation();
+    const FQuat OrigHandL_LocalRot = Output.Pose[LeftHandBone].GetRotation();
+    const FQuat OrigHandRelLower =
+        LowerL_CS.GetRotation().Inverse() * HandL_CS.GetRotation();
+
+    // Vetor real dos dedos da mão esquerda no espaço de hand_l (medido via
+    // middle_01_l), usado para posicionar a palma/dedos exatamente sobre a
+    // barra da manga em vez de o punho ultrapassar para o lado direito.
+    FVector LocalFingerAxis(1.0f, 0.0f, 0.0f);
+    const FCompactPoseBoneIndex Mid1LIdx = FindBone({TEXT("middle_01_l")});
+    if (Mid1LIdx != INDEX_NONE) {
+      const FVector MidDir =
+          Output.Pose[Mid1LIdx].GetTranslation().GetSafeNormal();
+      if (!MidDir.IsNearlyZero()) {
+        LocalFingerAxis = MidDir;
+      }
+    }
+    const FVector FingerDirCS =
+        HandL_CS.GetRotation().RotateVector(LocalFingerAxis).GetSafeNormal();
+
+    // Recua o punho ao longo do eixo dos dedos (~7.5 cm) para que os dedos
+    // fechados agarrem exatamente em cima de SleeveSlidePoint.
+    const FVector EffectorPos =
+        SleeveSlidePoint - (FingerDirCS * 7.5f) + FVector(0.0f, 2.5f, 3.5f) +
+        (FVector(1.5f, 2.5f, 4.5f) * SleeveGestureReleaseWeight) +
+        (FVector(2.0f, 5.5f, 5.5f) * SleeveGestureReachArc);
+
+    const FVector ElbowPoleTarget =
+        UpperL_CS.GetLocation() + FVector(24.0f, 12.0f, -26.0f);
+
+    AnimationCore::SolveTwoBoneIK(UpperL_CS, LowerL_CS, HandL_CS,
+                                  ElbowPoleTarget, EffectorPos, false, 1.0f,
+                                  1.05f);
+
+    // Mantém o punho esquerdo acompanhando o antebraço com leve inclinação de
+    // pegada sobre a manga
+    const FQuat GrabHandTilt = MakeComponentLookDelta(-10.0f, 0.0f, -18.0f);
+    HandL_CS.SetRotation(
+        (GrabHandTilt * LowerL_CS.GetRotation() * OrigHandRelLower)
+            .GetNormalized());
+
+    const FCompactPoseBoneIndex UpperLParentIdx =
+        Bones.GetParentBoneIndex(LeftUpperArm);
+    const FQuat UpperLParentRot =
+        (UpperLParentIdx != INDEX_NONE)
+            ? GestureCSPose.GetComponentSpaceTransform(UpperLParentIdx)
+                  .GetRotation()
+            : FQuat::Identity;
+
+    FQuat IKUpperL_LocalRot =
+        (UpperLParentRot.Inverse() * UpperL_CS.GetRotation()).GetNormalized();
+    FQuat IKLowerL_LocalRot =
+        (UpperL_CS.GetRotation().Inverse() * LowerL_CS.GetRotation())
+            .GetNormalized();
+    FQuat IKHandL_LocalRot =
+        (LowerL_CS.GetRotation().Inverse() * HandL_CS.GetRotation())
+            .GetNormalized();
+
+    if ((OrigUpperL_LocalRot | IKUpperL_LocalRot) < 0.0f) {
+      IKUpperL_LocalRot = -IKUpperL_LocalRot;
+    }
+    if ((OrigLowerL_LocalRot | IKLowerL_LocalRot) < 0.0f) {
+      IKLowerL_LocalRot = -IKLowerL_LocalRot;
+    }
+    if ((OrigHandL_LocalRot | IKHandL_LocalRot) < 0.0f) {
+      IKHandL_LocalRot = -IKHandL_LocalRot;
+    }
+
+    Output.Pose[LeftUpperArm].SetRotation(FQuat::Slerp(OrigUpperL_LocalRot,
+                                                       IKUpperL_LocalRot,
+                                                       SleeveGestureIKWeight)
+                                              .GetNormalized());
+    Output.Pose[LeftLowerArm].SetRotation(FQuat::Slerp(OrigLowerL_LocalRot,
+                                                       IKLowerL_LocalRot,
+                                                       SleeveGestureIKWeight)
+                                              .GetNormalized());
+    Output.Pose[LeftHandBone].SetRotation(FQuat::Slerp(OrigHandL_LocalRot,
+                                                       IKHandL_LocalRot,
+                                                       SleeveGestureIKWeight)
+                                              .GetNormalized());
   }
 
   // =========================================================================
@@ -1747,22 +2117,25 @@ void FPatientAnimInstanceProxy::ApplyLook(FPoseContext &Output) {
   // 6. Gesticulação leve acompanhando a fala e Alívio
   const float SpeechHandMod = 1.2f * SpeechNorm * FMath::Sin(LifeTime * 3.5f);
   const float ReliefRelief = -1.5f * SmoothedRelieved;
+  const float GrabFingerCurlL = 26.0f * SleeveGesturePinch;
+  const float GrabThumbCurlL = 16.0f * SleeveGesturePinch;
 
   // Combinação dos ângulos de curvatura para a mão esquerda
   const float TotalIndexL = BreathHandRelief + IdleIndex + AnxiousGrip +
                             IndexTap + ThinkTap + OpenHand + SpeechHandMod +
-                            ReliefRelief;
+                            ReliefRelief + GrabFingerCurlL;
   const float TotalMiddleL = BreathHandRelief + IdleMiddle + AnxiousGrip +
                              MiddleTap + OpenHand + (SpeechHandMod * 0.8f) +
-                             ReliefRelief;
+                             ReliefRelief + GrabFingerCurlL;
   const float TotalRingL = BreathHandRelief + IdleRing + AnxiousGrip + RingTap +
-                           OpenHand + (SpeechHandMod * 0.6f) + ReliefRelief;
+                           OpenHand + (SpeechHandMod * 0.6f) + ReliefRelief +
+                           (GrabFingerCurlL * 0.9f);
   const float TotalPinkyL = BreathHandRelief + IdlePinky + AnxiousGrip +
                             PinkyTap + OpenHand + (SpeechHandMod * 0.4f) +
-                            ReliefRelief;
+                            ReliefRelief + (GrabFingerCurlL * 0.85f);
   const float TotalThumbL = (BreathHandRelief * 0.6f) + IdleThumb +
                             (AnxiousGrip * 0.6f) + ThinkThumb +
-                            (OpenHand * 0.5f);
+                            (OpenHand * 0.5f) + GrabThumbCurlL;
 
   CurlFingerL(Index1L, Index2L, Index3L, TotalIndexL);
   CurlFingerL(Middle1L, Middle2L, Middle3L, TotalMiddleL);
