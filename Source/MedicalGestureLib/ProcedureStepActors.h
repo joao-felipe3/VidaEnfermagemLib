@@ -289,6 +289,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnProcedureDirectorStepChanged,
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnProcedureDirectorCompleted,
                                             float, FinalClinicalScore);
 
+class AHandDryingStation;
+
 UCLASS(Blueprintable, BlueprintType)
 class MEDICALGESTURELIB_API AClinicalProcedureDirector : public AActor {
   GENERATED_BODY()
@@ -336,6 +338,28 @@ public:
   UFUNCTION()
   void HandlePatientSpeechFinished(FName LineId);
 
+  /** Exige secagem das mãos antes do diálogo mesmo sem BP_DryHands_Step no StoryList */
+  UPROPERTY(EditAnywhere, BlueprintReadWrite,
+            Category = "Procedure|Hand Hygiene")
+  bool bRequireHandDryingBeforeDialogue = true;
+
+  /** Verdadeiro depois que ambas as mãos foram secas com papel-toalha */
+  UPROPERTY(VisibleAnywhere, BlueprintReadOnly,
+            Category = "Procedure|Hand Hygiene")
+  bool bHandsDriedBeforeDialogue = false;
+
+  /** Retorna (ou instancia) a estação de secagem das mãos junto a BP_Anchor_Paper */
+  UFUNCTION(BlueprintCallable, Category = "Procedure|Hand Hygiene")
+  AHandDryingStation *GetOrSpawnHandDryingStation();
+
+  /** Callback disparado quando a estação conclui a secagem das duas mãos */
+  UFUNCTION()
+  void HandleHandsDriedCompleted();
+
+  /** Callback vinculado ao OnStoryFinished da história de higienização */
+  UFUNCTION()
+  void HandleHygieneStoryFinished();
+
   /** Verdadeiro quando o diálogo clínico (perguntas ao paciente) já terminou */
   UFUNCTION(BlueprintPure, Category = "Procedure")
   bool IsDialogueFinished() const {
@@ -359,6 +383,8 @@ public:
 
 private:
   void TryBindSceneEvents();
+  void CheckHandDryingTransition(float DeltaTime);
+  void SetDialoguePatientBubblesBlocked(bool bBlock);
   void CheckDialogueEndCondition(float DeltaTime);
   void SpawnTargetForCurrentStep();
   FVector CalculateTargetLocationForStep(int32 StepNum);
@@ -366,12 +392,25 @@ private:
   UPROPERTY()
   AProcedureInteractiveTarget *CurrentActiveTarget = nullptr;
 
+  UPROPERTY()
+  TObjectPtr<AHandDryingStation> DryingStation = nullptr;
+
+  TWeakObjectPtr<UObject> BoundHygieneStoryObject;
+  TArray<TWeakObjectPtr<AActor>> FinishedHygieneStepActors;
+  TArray<TWeakObjectPtr<AActor>> BlockedDialogueBubbles;
+
   bool bBoundToStoryTeller = false;
   bool bBoundToVoiceComponent = false;
   bool bStoryTellerEndedReceived = false;
   bool bDialogueWasOpened = false;
   bool bDialogueStoryFinished = false;
   bool bPatientSpokeDialogue = false;
+  bool bSawHygieneStep = false;
+  bool bHygieneStoryFinishedEvent = false;
+  bool bDryHandsFallbackActive = false;
+
+  float HygieneCheckTimer = 0.0f;
+  float HygieneClearStableTime = 0.0f;
 
   float PostSpeechSettleTimer = 0.0f;
   float DialogueCheckTimer = 0.0f;

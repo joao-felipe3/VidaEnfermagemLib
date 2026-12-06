@@ -1,4 +1,5 @@
 #include "ProcedureStepActors.h"
+#include "HandDryingStation.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -678,6 +679,7 @@ AClinicalProcedureDirector::AClinicalProcedureDirector() {
 void AClinicalProcedureDirector::BeginPlay() {
   Super::BeginPlay();
   TryBindSceneEvents();
+  GetOrSpawnHandDryingStation();
   UE_LOG(LogTemp, Warning,
          TEXT("ClinicalProcedureDirector iniciado no mundo. Monitorando fim do "
               "diálogo..."));
@@ -781,6 +783,7 @@ void AClinicalProcedureDirector::Tick(float DeltaTime) {
   }
 
   if (!bProcedureStarted) {
+    CheckHandDryingTransition(DeltaTime);
     CheckDialogueEndCondition(DeltaTime);
   }
 
@@ -798,11 +801,304 @@ void AClinicalProcedureDirector::Tick(float DeltaTime) {
           UGameplayStatics::GetPlayerController(GetWorld(), 0)) {
     if (PC->WasInputKeyJustPressed(EKeys::P) ||
         PC->WasInputKeyJustPressed(EKeys::N)) {
-      if (!bProcedureStarted) {
+      if (DryingStation && DryingStation->IsStationActive()) {
+        DryingStation->ForceCompleteDrying();
+      } else if (!bProcedureStarted) {
         StartProcedure();
       } else if (CurrentActiveTarget && IsValid(CurrentActiveTarget)) {
         CurrentActiveTarget->TriggerInteraction();
       }
+    }
+  }
+}
+
+AHandDryingStation *AClinicalProcedureDirector::GetOrSpawnHandDryingStation() {
+  if (!DryingStation || !IsValid(DryingStation)) {
+    DryingStation = AHandDryingStation::GetOrSpawnStation(this);
+  }
+  if (DryingStation) {
+    DryingStation->OnBothHandsDried.AddUniqueDynamic(
+        this, &AClinicalProcedureDirector::HandleHandsDriedCompleted);
+  }
+  return DryingStation;
+}
+
+void AClinicalProcedureDirector::HandleHandsDriedCompleted() {
+  bHandsDriedBeforeDialogue = true;
+  bDryHandsFallbackActive = false;
+  SetDialoguePatientBubblesBlocked(false);
+
+  UE_LOG(LogTemp, Warning,
+         TEXT("ClinicalProcedureDirector: Maos secas confirmadas. Interacao "
+              "com o paciente liberada."));
+}
+
+void AClinicalProcedureDirector::HandleHygieneStoryFinished() {
+  bSawHygieneStep = true;
+  bHygieneStoryFinishedEvent = true;
+
+  if (UWorld *World = GetWorld()) {
+    TArray<AActor *> AllActors;
+    UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(),
+                                          AllActors);
+    for (AActor *Act : AllActors) {
+      if (!Act || !IsValid(Act)) {
+        continue;
+      }
+      const FString ClassName = Act->GetClass()->GetName();
+      if (ClassName.Contains(TEXT("BP_WaterHands_Step")) ||
+          ClassName.Contains(TEXT("BP_SoapHands_Step"))) {
+        FinishedHygieneStepActors.AddUnique(Act);
+      }
+    }
+  }
+
+  UE_LOG(LogTemp, Warning,
+         TEXT("ClinicalProcedureDirector: Historia de higienizacao finalizada "
+              "(OnStoryFinished)!"));
+}
+
+void AClinicalProcedureDirector::SetDialoguePatientBubblesBlocked(bool bBlock) {
+  if (!bBlock) {
+    for (const TWeakObjectPtr<AActor> &BubblePtr : BlockedDialogueBubbles) {
+      if (AActor *Bubble = BubblePtr.Get()) {
+        Bubble->SetActorHiddenInGame(false);
+        Bubble->SetActorEnableCollision(true);
+      }
+    }
+    BlockedDialogueBubbles.Empty();
+    return;
+  }
+
+  UWorld *World = GetWorld();
+  if (!World) {
+    return;
+  }
+
+  TArray<AActor *> AllActors;
+  UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(),
+                                        AllActors);
+
+  FVector PatientAnchorLoc = FVector::ZeroVector;
+  bool bHasPatientAnchor = false;
+  for (AActor *Act : AllActors) {
+    if (Act && Act->GetName().Contains(TEXT("BP_Anchor_Patient"))) {
+      PatientAnchorLoc = Act->GetActorLocation();
+      bHasPatientAnchor = true;
+      break;
+    }
+  }
+
+  if (!bHasPatientAnchor) {
+    if (AActor *Patient = FindPatientActor()) {
+      PatientAnchorLoc = Patient->GetActorLocation();
+      bHasPatientAnchor = true;
+    }
+  }
+
+  if (!bHasPatientAnchor) {
+    return;
+  }
+
+  for (AActor *Act : AllActors) {
+    if (!Act || !IsValid(Act)) {
+      continue;
+    }
+    const FString ClassName = Act->GetClass()->GetName();
+    if (ClassName.Contains(TEXT("BP_ActionBubble")) &&
+        FVector::DistSquared(Act->GetActorLocation(), PatientAnchorLoc) <=
+            FMath::Square(110.0f)) {
+      Act->SetActorHiddenInGame(true);
+      Act->SetActorEnableCollision(false);
+      BlockedDialogueBubbles.AddUnique(Act);
+    }
+  }
+}
+
+void AClinicalProcedureDirector::CheckHandDryingTransition(float DeltaTime) {
+  if (!bRequireHandDryingBeforeDialogue || bHandsDriedBeforeDialogue ||
+      bDialogueWasOpened || bProcedureStarted) {
+    return;
+  }
+
+  AHandDryingStation *Station = GetOrSpawnHandDryingStation();
+  if (!Station) {
+    return;
+  }
+
+  if (Station->WasActivatedByBlueprintStep()) {
+    return;
+  }
+
+  HygieneCheckTimer += DeltaTime;
+  if (HygieneCheckTimer < 0.05f) {
+    return;
+  }
+  const float CheckElapsed = HygieneCheckTimer;
+  HygieneCheckTimer = 0.0f;
+
+  if (bDryHandsFallbackActive) {
+    // Garante que a bolha do dialogo siga oculta caso o StoryTeller a instancie
+    // no frame seguinte ao termino da higienizacao
+    SetDialoguePatientBubblesBlocked(true);
+    return;
+  }
+
+  UWorld *World = GetWorld();
+  if (!World) {
+    return;
+  }
+
+  TArray<AActor *> AllActors;
+  UGameplayStatics::GetAllActorsOfClass(World, AActor::StaticClass(),
+                                        AllActors);
+
+  bool bSoapExistsNow = false;
+  bool bWaterExistsNow = false;
+  bool bDryStepExistsNow = false;
+  AActor *StoryTeller = nullptr;
+  TArray<FVector> SinkAnchorLocations;
+  TArray<AActor *> ActiveActionBubbles;
+
+  auto IsBubbleCurrentlyActive = [](AActor *Bubble) -> bool {
+    if (!Bubble || !IsValid(Bubble) || Bubble->IsHidden() ||
+        !Bubble->GetActorEnableCollision()) {
+      return false;
+    }
+    bool bHasVisibleMesh = false;
+    bool bHasCollider = false;
+    TInlineComponentArray<UPrimitiveComponent *> Prims(Bubble);
+    for (const UPrimitiveComponent *Prim : Prims) {
+      if (!Prim) {
+        continue;
+      }
+      if (Prim->IsVisible() && !Prim->bHiddenInGame) {
+        bHasVisibleMesh = true;
+      }
+      if (Prim->GetCollisionEnabled() != ECollisionEnabled::NoCollision) {
+        bHasCollider = true;
+      }
+    }
+    return bHasVisibleMesh && bHasCollider;
+  };
+
+  auto IsFinishedResidualStep = [this](AActor *StepAct) -> bool {
+    for (const TWeakObjectPtr<AActor> &Ptr : FinishedHygieneStepActors) {
+      if (Ptr.Get() == StepAct) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  for (AActor *Act : AllActors) {
+    if (!Act || !IsValid(Act)) {
+      continue;
+    }
+    const FString ClassName = Act->GetClass()->GetName();
+    const FString ActName = Act->GetName();
+
+    if (ClassName.Contains(TEXT("BP_SoapHands_Step"))) {
+      bSawHygieneStep = true;
+      if (!IsFinishedResidualStep(Act)) {
+        bSoapExistsNow = true;
+      }
+    } else if (ClassName.Contains(TEXT("BP_WaterHands_Step"))) {
+      bSawHygieneStep = true;
+      if (!IsFinishedResidualStep(Act)) {
+        bWaterExistsNow = true;
+      }
+    } else if (ClassName.Contains(TEXT("BP_DryHands_Step"))) {
+      bDryStepExistsNow = true;
+    } else if (ActName.Contains(TEXT("StoryTeller"))) {
+      StoryTeller = Act;
+    } else if (ActName.Contains(TEXT("BP_Anchor_Sink")) ||
+               ActName.Contains(TEXT("BP_Anchor_Water")) ||
+               ActName.Contains(TEXT("BP_Anchor_Soap"))) {
+      SinkAnchorLocations.Add(Act->GetActorLocation());
+    } else if (ClassName.Contains(TEXT("BP_ActionBubble")) &&
+               IsBubbleCurrentlyActive(Act)) {
+      ActiveActionBubbles.Add(Act);
+    }
+  }
+
+  if (bDryStepExistsNow) {
+    HygieneClearStableTime = 0.0f;
+    return;
+  }
+
+  // Vincula ao OnStoryFinished do CurrentStoryObject enquanto a higiene roda
+  if (StoryTeller) {
+    if (FObjectProperty *StoryObjProp = CastField<FObjectProperty>(
+            StoryTeller->GetClass()->FindPropertyByName(
+                TEXT("CurrentStoryObject")))) {
+      UObject *ActiveStoryObj =
+          StoryObjProp->GetObjectPropertyValue_InContainer(StoryTeller);
+      if (IsValid(ActiveStoryObj) &&
+          (bWaterExistsNow || bSoapExistsNow || bSawHygieneStep) &&
+          BoundHygieneStoryObject.Get() != ActiveStoryObj) {
+        if (FMulticastDelegateProperty *FinDel =
+                CastField<FMulticastDelegateProperty>(
+                    ActiveStoryObj->GetClass()->FindPropertyByName(
+                        TEXT("OnStoryFinished")))) {
+          FScriptDelegate ScriptDel;
+          ScriptDel.BindUFunction(
+              this, FName(TEXT("HandleHygieneStoryFinished")));
+          FinDel->AddDelegate(ScriptDel, ActiveStoryObj);
+          BoundHygieneStoryObject = ActiveStoryObj;
+        }
+      }
+    }
+  }
+
+  // Verifica se ainda existe alguma bolha ativa de lavagem/sabao/enxague na pia
+  bool bSinkHygieneBubbleExistsNow = false;
+  for (AActor *Bubble : ActiveActionBubbles) {
+    const FVector BubbleLoc = Bubble->GetActorLocation();
+    for (const FVector &AnchorLoc : SinkAnchorLocations) {
+      if (FVector::DistSquared(BubbleLoc, AnchorLoc) <= FMath::Square(95.0f)) {
+        bSinkHygieneBubbleExistsNow = true;
+        break;
+      }
+    }
+    if (bSinkHygieneBubbleExistsNow) {
+      break;
+    }
+  }
+
+  // Nunca ativa secagem enquanto agua, sabao ou alguma bolha na pia estiver ativa
+  if (!bSawHygieneStep || bWaterExistsNow || bSoapExistsNow ||
+      bSinkHygieneBubbleExistsNow) {
+    HygieneClearStableTime = 0.0f;
+    if (bSawHygieneStep) {
+      static float DiagWaitTimer = 0.0f;
+      DiagWaitTimer += CheckElapsed;
+      if (DiagWaitTimer >= 1.5f) {
+        DiagWaitTimer = 0.0f;
+        UE_LOG(LogTemp, Warning,
+               TEXT("[DryHygieneWait] Water=%d Soap=%d SinkBubble=%d "
+                    "ActiveBubbles=%d"),
+               bWaterExistsNow ? 1 : 0, bSoapExistsNow ? 1 : 0,
+               bSinkHygieneBubbleExistsNow ? 1 : 0, ActiveActionBubbles.Num());
+      }
+    }
+    return;
+  }
+
+  HygieneClearStableTime += CheckElapsed;
+
+  // Ativa somente após 0.8s contínuos sem nenhuma etapa ou bolha na pia
+  // (garante que molhar + sabonete + enxague já terminaram completamente)
+  if (HygieneClearStableTime >= 0.80f) {
+    bDryHandsFallbackActive = true;
+    Station->ActivateDryingStep(false);
+    SetDialoguePatientBubblesBlocked(true);
+
+    if (GEngine) {
+      GEngine->AddOnScreenDebugMessage(
+          920143, 7.0f, FColor::Cyan,
+          TEXT("[HIGIENIZACAO] Agora seque as duas maos no papel-toalha antes "
+               "de atender o paciente."));
     }
   }
 }
@@ -936,6 +1232,7 @@ void AClinicalProcedureDirector::StartProcedure() {
     return;
   }
 
+  SetDialoguePatientBubblesBlocked(false);
   bProcedureStarted = true;
   UE_LOG(LogTemp, Warning,
          TEXT("ClinicalProcedureDirector: === INICIANDO PROCEDIMENTO CLÍNICO "
