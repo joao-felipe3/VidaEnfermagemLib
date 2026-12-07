@@ -1,11 +1,20 @@
 #include "PatientProcedureComponent.h"
+#include "AnimationRuntime.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Canvas.h"
+#include "Engine/CanvasRenderTarget2D.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PatientAnimInstance.h"
 #include "PatientLookAtComponent.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "TextureResource.h"
 
 UPatientProcedureComponent::UPatientProcedureComponent() {
   PrimaryComponentTick.bCanEverTick = true;
@@ -137,7 +146,8 @@ void UPatientProcedureComponent::TickComponent(
   }
 
   UpdateArmOffsets(DeltaTime);
-  UpdateTourniquetVisual();
+  UpdateTourniquetVisual(DeltaTime);
+  UpdateVeinTurgorVisuals();
   UpdateRolledSleeveCuffVisual();
 
   if (SleeveLookTimer > 0.0f) {
@@ -150,7 +160,20 @@ void UPatientProcedureComponent::TickComponent(
             FMath::Lerp(BodyMesh->GetSocketLocation(TEXT("lowerarm_r")),
                         BodyMesh->GetSocketLocation(TEXT("upperarm_r")), 0.25f);
         LookAtComponent->SetLookTarget(LookPt);
-      } else {
+      } else if (TourniquetLookTimer <= 0.0f) {
+        LookAtComponent->SetLookTarget(FVector::ZeroVector);
+      }
+    }
+  }
+
+  if (TourniquetLookTimer > 0.0f) {
+    TourniquetLookTimer = FMath::Max(0.0f, TourniquetLookTimer - DeltaTime);
+    if (LookAtComponent.IsValid()) {
+      FVector BandLoc, ArmAxis, AnteriorDir;
+      if (TourniquetLookTimer > 0.0f &&
+          GetTourniquetArmTransform(BandLoc, ArmAxis, AnteriorDir)) {
+        LookAtComponent->SetLookTarget(BandLoc);
+      } else if (SleeveLookTimer <= 0.0f) {
         LookAtComponent->SetLookTarget(FVector::ZeroVector);
       }
     }
@@ -242,10 +265,12 @@ void UPatientProcedureComponent::UpdateArmOffsets(float DeltaTime) {
     return;
   }
 
-  // Transiciona o peso da pose oficial do braço estendido (Sitted_Collecting_Closed)
+  // Transiciona o peso da pose oficial do braço estendido
+  // (Sitted_Collecting_Closed)
   const float TargetAlpha = bArmInCollectionPose ? 1.0f : 0.0f;
-  LookAtComponent->ArmCollectionAlpha = FMath::FInterpTo(
-      LookAtComponent->ArmCollectionAlpha, TargetAlpha, DeltaTime, ArmInterpSpeed);
+  LookAtComponent->ArmCollectionAlpha =
+      FMath::FInterpTo(LookAtComponent->ArmCollectionAlpha, TargetAlpha,
+                       DeltaTime, ArmInterpSpeed);
 }
 
 void UPatientProcedureComponent::SetClothingState(
@@ -290,8 +315,8 @@ void UPatientProcedureComponent::ApplyClothingVisuals() {
     }
     if (!EmanuelBodySkinMaterial) {
       EmanuelBodySkinMaterial = LoadObject<UMaterialInterface>(
-          nullptr,
-          TEXT("/Game/MetaHumans/Emanuel/Materials/M_BodySynthesized.M_BodySynthesized"));
+          nullptr, TEXT("/Game/MetaHumans/Emanuel/Materials/"
+                        "M_BodySynthesized.M_BodySynthesized"));
       if (!EmanuelBodySkinMaterial && Body->GetNumMaterials() > 0) {
         EmanuelBodySkinMaterial = Body->GetMaterial(0);
       }
@@ -302,11 +327,13 @@ void UPatientProcedureComponent::ApplyClothingVisuals() {
     if (!Body) {
       return;
     }
+    BodySkinMaterials.Empty();
     const int32 NumMats = Body->GetNumMaterials();
     for (int32 MatIdx = 0; MatIdx < NumMats; ++MatIdx) {
       UMaterialInstanceDynamic *DynBody = nullptr;
       if (EmanuelBodySkinMaterial) {
-        DynBody = UMaterialInstanceDynamic::Create(EmanuelBodySkinMaterial, Body);
+        DynBody =
+            UMaterialInstanceDynamic::Create(EmanuelBodySkinMaterial, Body);
         if (DynBody) {
           Body->SetMaterial(MatIdx, DynBody);
         }
@@ -318,35 +345,42 @@ void UPatientProcedureComponent::ApplyClothingVisuals() {
       }
       if (DynBody) {
         DynBody->SetScalarParameterValue(TEXT("BodyHideScale"), HideScaleValue);
+        BodySkinMaterials.Add(DynBody);
       }
     }
+    bBuiltForearmVeinUVs = false;
+    LastRenderedVeinTurgor = -1.0f;
   };
 
   const bool bExposed = IsRightArmExposed();
 
-  // 1. Troca a malha do Body para a versão com antebraços completos (Kellan) quando exposto,
-  // mantendo a pele real do Emanuel e BodyHideScale = 0.0f.
+  // 1. Troca a malha do Body para a versão com antebraços completos (Kellan)
+  // quando exposto, mantendo a pele real do Emanuel e BodyHideScale = 0.0f.
   if (Body) {
     if (bExposed) {
       USkeletalMesh *FullArmsBodyMesh = LoadObject<USkeletalMesh>(
-          nullptr,
-          TEXT("/Game/MetaHumans/Kellan/Male/Medium/NormalWeight/Body/m_med_nrw_body.m_med_nrw_body"));
-      if (FullArmsBodyMesh && Body->GetSkeletalMeshAsset() != FullArmsBodyMesh) {
+          nullptr, TEXT("/Game/MetaHumans/Kellan/Male/Medium/NormalWeight/Body/"
+                        "m_med_nrw_body.m_med_nrw_body"));
+      if (FullArmsBodyMesh &&
+          Body->GetSkeletalMeshAsset() != FullArmsBodyMesh) {
         Body->SetSkeletalMesh(FullArmsBodyMesh, false);
       } else if (!FullArmsBodyMesh) {
         UE_LOG(LogTemp, Error,
-               TEXT("ApplyClothingVisuals: Falha ao carregar malha com antebracos do Kellan."));
+               TEXT("ApplyClothingVisuals: Falha ao carregar malha com "
+                    "antebracos do Kellan."));
       }
       ApplyEmanuelSkin(0.0f);
     } else {
-      if (OriginalBodyMesh && Body->GetSkeletalMeshAsset() != OriginalBodyMesh) {
+      if (OriginalBodyMesh &&
+          Body->GetSkeletalMeshAsset() != OriginalBodyMesh) {
         Body->SetSkeletalMesh(OriginalBodyMesh, false);
       }
       ApplyEmanuelSkin(1.0f);
     }
   }
 
-  // 2. Controla a vestimenta superior (Tops/Hoodie) e sincroniza com BodyAnim no mesmo frame
+  // 2. Controla a vestimenta superior (Tops/Hoodie) e sincroniza com BodyAnim
+  // no mesmo frame
   if (Body) {
     if (UPatientAnimInstance *BodyAnim =
             Cast<UPatientAnimInstance>(Body->GetAnimInstance())) {
@@ -356,8 +390,8 @@ void UPatientProcedureComponent::ApplyClothingVisuals() {
 
   if (Tops && Body) {
     if (bExposed) {
-      // Desativa PostProcessAnimBP do Body na Etapa 9 para que m_med_nrw_animbp não
-      // sobrescreva o Swing-Twist nem o LeftSkinTuck do antebraço esquerdo.
+      // Desativa PostProcessAnimBP do Body na Etapa 9 para que m_med_nrw_animbp
+      // não sobrescreva o Swing-Twist nem o LeftSkinTuck do antebraço esquerdo.
       Body->SetDisablePostProcessBlueprint(true);
       Body->SetTickGroup(ETickingGroup::TG_PrePhysics);
 
@@ -401,23 +435,234 @@ void UPatientProcedureComponent::ApplyClothingVisuals() {
     UE_LOG(LogTemp, Warning,
            TEXT("ApplyClothingVisuals: BodyMeshAsset=%s Tops=%s Exposed=%s "
                 "LeaderPose=%s"),
-           Body->GetSkeletalMeshAsset() ? *Body->GetSkeletalMeshAsset()->GetName() : TEXT("NULL"),
-           *Tops->GetName(),
-           bExposed ? TEXT("SIM") : TEXT("NAO"),
+           Body->GetSkeletalMeshAsset()
+               ? *Body->GetSkeletalMeshAsset()->GetName()
+               : TEXT("NULL"),
+           *Tops->GetName(), bExposed ? TEXT("SIM") : TEXT("NAO"),
            Tops->LeaderPoseComponent.IsValid() ? TEXT("ATIVO") : TEXT("NONE"));
 
     Tops->SetVisibility(ClothingState != EPatientClothingState::TopsHidden);
   } else {
-    UE_LOG(LogTemp, Error,
-           TEXT("ApplyClothingVisuals: Falha ao resolver malhas! Tops=%s Body=%s"),
-           Tops ? *Tops->GetName() : TEXT("NULL"),
-           Body ? *Body->GetName() : TEXT("NULL"));
+    UE_LOG(
+        LogTemp, Error,
+        TEXT("ApplyClothingVisuals: Falha ao resolver malhas! Tops=%s Body=%s"),
+        Tops ? *Tops->GetName() : TEXT("NULL"),
+        Body ? *Body->GetName() : TEXT("NULL"));
   }
 }
 
-void UPatientProcedureComponent::UpdateTourniquetVisual() {
-  const bool bShowBand = (TourniquetState == ETourniquetState::Tightened ||
-                          TourniquetState == ETourniquetState::AppliedLoosely);
+void UPatientProcedureComponent::MeasureArmCrossSectionIfNeeded() const {
+  if (bMeasuredArmCrossSection) {
+    return;
+  }
+  USkeletalMeshComponent *Body = BodyMesh.Get();
+  USkeletalMesh *SkelAsset = Body ? Body->GetSkeletalMeshAsset() : nullptr;
+  if (!SkelAsset) {
+    return;
+  }
+
+  const FReferenceSkeleton &RefSkel = SkelAsset->GetRefSkeleton();
+  const int32 UpIdx = RefSkel.FindBoneIndex(TEXT("upperarm_r"));
+  const int32 LowIdx = RefSkel.FindBoneIndex(TEXT("lowerarm_r"));
+  if (UpIdx == INDEX_NONE || LowIdx == INDEX_NONE) {
+    bMeasuredArmCrossSection = true;
+    return;
+  }
+
+  const FSkeletalMeshRenderData *SRD = SkelAsset->GetResourceForRendering();
+  if (!SRD || SRD->LODRenderData.Num() == 0) {
+    return;
+  }
+
+  TArray<FTransform> CompSpace;
+  FAnimationRuntime::FillUpComponentSpaceTransforms(
+      RefSkel, RefSkel.GetRefBonePose(), CompSpace);
+  const FTransform &UpperBoneCS = CompSpace[UpIdx];
+  const FVector LowerLocal =
+      UpperBoneCS.InverseTransformPosition(CompSpace[LowIdx].GetLocation());
+  const float BoneLen = LowerLocal.Size();
+  if (BoneLen < 10.0f) {
+    bMeasuredArmCrossSection = true;
+    return;
+  }
+
+  // Ponto anatômico 30% acima do cotovelo (7 a 10 cm da fossa cubital)
+  const FVector LocalArmAxis = LowerLocal.GetSafeNormal();
+  const FVector LocalBandPivot = LowerLocal * 0.70f;
+  FVector OrthoU =
+      FVector::UpVector -
+      LocalArmAxis * FVector::DotProduct(FVector::UpVector, LocalArmAxis);
+  if (OrthoU.SizeSquared() < KINDA_SMALL_NUMBER) {
+    OrthoU = FVector::ForwardVector -
+             LocalArmAxis *
+                 FVector::DotProduct(FVector::ForwardVector, LocalArmAxis);
+  }
+  OrthoU.Normalize();
+  const FVector OrthoV =
+      FVector::CrossProduct(LocalArmAxis, OrthoU).GetSafeNormal();
+
+  const FSkeletalMeshLODRenderData &LOD = SRD->LODRenderData[0];
+  const uint32 NumVerts =
+      LOD.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
+
+  float MinU = 999.0f, MaxU = -999.0f;
+  float MinV = 999.0f, MaxV = -999.0f;
+  int32 SampleCount = 0;
+
+  for (uint32 i = 0; i < NumVerts; ++i) {
+    const FVector PComp(
+        LOD.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(i));
+    const FVector PLocal = UpperBoneCS.InverseTransformPosition(PComp);
+    const FVector Delta = PLocal - LocalBandPivot;
+    const float Along = FVector::DotProduct(Delta, LocalArmAxis);
+    if (FMath::Abs(Along) <= 1.8f) {
+      const float U = FVector::DotProduct(Delta, OrthoU);
+      const float V = FVector::DotProduct(Delta, OrthoV);
+      if (U * U + V * V <= 11.0f * 11.0f) {
+        MinU = FMath::Min(MinU, U);
+        MaxU = FMath::Max(MaxU, U);
+        MinV = FMath::Min(MinV, V);
+        MaxV = FMath::Max(MaxV, V);
+        ++SampleCount;
+      }
+    }
+  }
+
+  bMeasuredArmCrossSection = true;
+  if (SampleCount >= 16) {
+    const float CenterU = 0.5f * (MinU + MaxU);
+    const float CenterV = 0.5f * (MinV + MaxV);
+    const float RadU = FMath::Clamp(0.5f * (MaxU - MinU), 4.6f, 7.2f);
+    const float RadV = FMath::Clamp(0.5f * (MaxV - MinV), 4.6f, 7.2f);
+    const float MaxR = FMath::Max(RadU, RadV);
+    CachedArmAntRadius = FMath::Lerp(RadU, MaxR, 0.35f);
+    CachedArmLatRadius = FMath::Lerp(RadV, MaxR, 0.35f);
+    CachedArmBandLocalOffset = OrthoU * CenterU + OrthoV * CenterV;
+
+    UE_LOG(LogTemp, Warning,
+           TEXT("PatientProcedure: Secao transversal do biceps medida "
+                "(Samples=%d, AntR=%.2fcm, LatR=%.2fcm, Offset=%s)"),
+           SampleCount, CachedArmAntRadius, CachedArmLatRadius,
+           *CachedArmBandLocalOffset.ToString());
+  }
+
+  // Mede também o contorno do antebraço na fossa cubital (lowerarm_r -> hand_r)
+  const int32 HandIdx = RefSkel.FindBoneIndex(TEXT("hand_r"));
+  if (HandIdx != INDEX_NONE) {
+    const FTransform &LowerBoneCS = CompSpace[LowIdx];
+    const FVector HandLocal =
+        LowerBoneCS.InverseTransformPosition(CompSpace[HandIdx].GetLocation());
+    const float ForearmLen = HandLocal.Size();
+    if (ForearmLen > 12.0f) {
+      const FVector FAxis = HandLocal.GetSafeNormal();
+      double SumR0 = 0.0, SumR1 = 0.0;
+      int32 C0 = 0, C1 = 0;
+      for (uint32 i = 0; i < NumVerts; ++i) {
+        const FVector PComp(
+            LOD.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(i));
+        const FVector PLocal = LowerBoneCS.InverseTransformPosition(PComp);
+        const float Along = FVector::DotProduct(PLocal, FAxis);
+        const FVector Radial = PLocal - FAxis * Along;
+        const float R = Radial.Size();
+        if (R > 2.0f && R < 9.5f) {
+          if (Along >= -1.2f && Along <= 1.8f) {
+            SumR0 += R;
+            ++C0;
+          } else if (Along >= 4.2f && Along <= 7.2f) {
+            SumR1 += R;
+            ++C1;
+          }
+        }
+      }
+      if (C0 >= 12) {
+        CachedFossaElbowRadius = FMath::Clamp((float)(SumR0 / C0), 3.6f, 6.2f);
+      }
+      if (C1 >= 12) {
+        CachedFossaForearmRadius =
+            FMath::Clamp((float)(SumR1 / C1), 3.2f, 5.8f);
+      }
+    }
+  }
+}
+
+void UPatientProcedureComponent::GetTourniquetArmRadii(
+    float &OutAnteriorRadius, float &OutLateralRadius) const {
+  MeasureArmCrossSectionIfNeeded();
+  OutAnteriorRadius = CachedArmAntRadius;
+  OutLateralRadius = CachedArmLatRadius;
+}
+
+void UPatientProcedureComponent::SetTourniquetVisualPreview(
+    float TightnessAlpha, bool bUpwardTips) {
+  ManualTightnessPreview = FMath::Clamp(TightnessAlpha, 0.0f, 1.0f);
+  bTourniquetTipsUpward = bUpwardTips;
+}
+
+bool UPatientProcedureComponent::GetTourniquetArmTransform(
+    FVector &OutBandLocation, FVector &OutArmAxis,
+    FVector &OutAnteriorDir) const {
+  USkeletalMeshComponent *Body = BodyMesh.Get();
+  if (!Body || !Body->DoesSocketExist(TEXT("upperarm_r")) ||
+      !Body->DoesSocketExist(TEXT("lowerarm_r"))) {
+    return false;
+  }
+
+  MeasureArmCrossSectionIfNeeded();
+
+  const FTransform UpperXform = Body->GetSocketTransform(TEXT("upperarm_r"));
+  const FVector UpperLoc = UpperXform.GetLocation();
+  const FVector LowerLoc = Body->GetSocketLocation(TEXT("lowerarm_r"));
+  OutBandLocation = FMath::Lerp(LowerLoc, UpperLoc, 0.30f) +
+                    UpperXform.TransformVectorNoScale(CachedArmBandLocalOffset);
+  OutArmAxis = (LowerLoc - UpperLoc).GetSafeNormal();
+
+  const FVector ChestForward =
+      Body->GetComponentTransform()
+          .TransformVectorNoScale(FVector(0.0f, 1.0f, 0.0f))
+          .GetSafeNormal();
+  FVector DesiredUp =
+      (FVector::UpVector * 0.78f + ChestForward * 0.45f).GetSafeNormal();
+  FVector Perp =
+      DesiredUp - OutArmAxis * FVector::DotProduct(DesiredUp, OutArmAxis);
+  if (Perp.SizeSquared() < KINDA_SMALL_NUMBER) {
+    Perp = FVector::CrossProduct(OutArmAxis, FVector::RightVector);
+  }
+  OutAnteriorDir = Perp.GetSafeNormal();
+  return true;
+}
+
+bool UPatientProcedureComponent::GetCubitalFossaLocation(
+    FVector &OutFossaLocation) const {
+  USkeletalMeshComponent *Body = BodyMesh.Get();
+  if (!Body || !Body->DoesSocketExist(TEXT("lowerarm_r"))) {
+    return false;
+  }
+  const FVector LowerLoc = Body->GetSocketLocation(TEXT("lowerarm_r"));
+  FVector FossaNormal = FVector::UpVector;
+  if (Body->DoesSocketExist(TEXT("hand_r"))) {
+    const FVector ForearmAxis =
+        (Body->GetSocketLocation(TEXT("hand_r")) - LowerLoc).GetSafeNormal();
+    const FVector Proj =
+        FVector::UpVector -
+        ForearmAxis * FVector::DotProduct(FVector::UpVector, ForearmAxis);
+    if (Proj.SizeSquared() > KINDA_SMALL_NUMBER) {
+      FossaNormal = Proj.GetSafeNormal();
+    }
+  }
+  OutFossaLocation = LowerLoc + FossaNormal * 4.0f;
+  return true;
+}
+
+void UPatientProcedureComponent::UpdateTourniquetVisual(float DeltaTime) {
+  const bool bActiveBand =
+      (TourniquetState == ETourniquetState::Tightened ||
+       TourniquetState == ETourniquetState::AppliedLoosely);
+  if (TourniquetState == ETourniquetState::Released &&
+      TourniquetReleaseFade > 0.0f) {
+    TourniquetReleaseFade = FMath::Max(0.0f, TourniquetReleaseFade - DeltaTime);
+  }
+
+  const bool bShowBand = bActiveBand || (TourniquetReleaseFade > 0.0f);
   USkeletalMeshComponent *Body = BodyMesh.Get();
   if (!Body) {
     return;
@@ -427,8 +672,52 @@ void UPatientProcedureComponent::UpdateTourniquetVisual() {
     if (TourniquetBandMesh) {
       TourniquetBandMesh->SetVisibility(false);
     }
+    if (TourniquetBuckleMesh) {
+      TourniquetBuckleMesh->SetVisibility(false);
+    }
+    for (UStaticMeshComponent *TailMesh : TourniquetTailMeshes) {
+      if (TailMesh) {
+        TailMesh->SetVisibility(false);
+      }
+    }
     return;
   }
+
+  if (!bLoadedBuckleAssets) {
+    bLoadedBuckleAssets = true;
+    BuckleOpenMeshAsset = LoadObject<UStaticMesh>(
+        nullptr,
+        TEXT("/Game/RefAssets/VIDAEnfermagem/Pickables/TourniquetBuckle/"
+             "S_TourniquetBuckle_Open.S_TourniquetBuckle_Open"));
+    BuckleClosedMeshAsset = LoadObject<UStaticMesh>(
+        nullptr,
+        TEXT("/Game/RefAssets/VIDAEnfermagem/Pickables/TourniquetBuckle/"
+             "S_TourniquetBuckle_Closed.S_TourniquetBuckle_Closed"));
+  }
+
+  auto EnsureBlueGrayMaterials = [&](UStaticMeshComponent *MeshComp) {
+    if (!MeshComp) {
+      return;
+    }
+    UMaterialInterface *BlueMat = LoadObject<UMaterialInterface>(
+        nullptr, TEXT("/Game/RefAssets/VIDAEnfermagem/MaterialLibrary/"
+                      "SimpleColors/M_Blue.M_Blue"));
+    UMaterialInterface *GrayMat = LoadObject<UMaterialInterface>(
+        nullptr, TEXT("/Game/RefAssets/VIDAEnfermagem/MaterialLibrary/"
+                      "SimpleColors/M_LightGray.M_LightGray"));
+    const TArray<FName> SlotNames = MeshComp->GetMaterialSlotNames();
+    for (int32 i = 0; i < SlotNames.Num(); ++i) {
+      const FString SlotStr = SlotNames[i].ToString().ToLower();
+      const bool bIsGraySlot = SlotStr.Contains(TEXT("gray")) ||
+                               SlotStr.Contains(TEXT("003")) ||
+                               (SlotNames.Num() >= 2 && i == 1);
+      if (bIsGraySlot && GrayMat) {
+        MeshComp->SetMaterial(i, GrayMat);
+      } else if (BlueMat) {
+        MeshComp->SetMaterial(i, BlueMat);
+      }
+    }
+  };
 
   if (!TourniquetBandMesh && GetOwner()) {
     TourniquetBandMesh =
@@ -446,46 +735,582 @@ void UPatientProcedureComponent::UpdateTourniquetVisual() {
       if (UMaterialInterface *BaseMat = LoadObject<UMaterialInterface>(
               nullptr, TEXT("/Engine/BasicShapes/"
                             "BasicShapeMaterial.BasicShapeMaterial"))) {
-        UMaterialInstanceDynamic *DynBand =
+        TourniquetBandMaterial =
             UMaterialInstanceDynamic::Create(BaseMat, TourniquetBandMesh);
-        if (DynBand) {
-          DynBand->SetVectorParameterValue(
-              TEXT("Color"), FLinearColor(0.05f, 0.45f, 0.85f, 1.0f));
-          TourniquetBandMesh->SetMaterial(0, DynBand);
+        if (TourniquetBandMaterial) {
+          TourniquetBandMaterial->SetVectorParameterValue(
+              TEXT("Color"), FLinearColor(0.05f, 0.42f, 0.88f, 1.0f));
+          TourniquetBandMesh->SetMaterial(0, TourniquetBandMaterial);
         }
       }
     }
   }
 
-  if (TourniquetBandMesh && Body->DoesSocketExist(TEXT("upperarm_r")) &&
-      Body->DoesSocketExist(TEXT("lowerarm_r"))) {
-    const FVector UpperLoc = Body->GetSocketLocation(TEXT("upperarm_r"));
-    const FVector LowerLoc = Body->GetSocketLocation(TEXT("lowerarm_r"));
-    const FVector BandLoc =
-        FMath::Lerp(LowerLoc, UpperLoc, 0.32f); // ~8 cm acima da prega cubital
-    const FVector ArmAxis = (LowerLoc - UpperLoc).GetSafeNormal();
-    const FRotator BandRot = FRotationMatrix::MakeFromZ(ArmAxis).Rotator();
+  if (!TourniquetBuckleMesh && GetOwner()) {
+    TourniquetBuckleMesh = NewObject<UStaticMeshComponent>(
+        GetOwner(), TEXT("TourniquetBuckleMesh"));
+    if (TourniquetBuckleMesh) {
+      TourniquetBuckleMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+      if (BuckleClosedMeshAsset || BuckleOpenMeshAsset) {
+        TourniquetBuckleMesh->SetStaticMesh(BuckleOpenMeshAsset
+                                                ? BuckleOpenMeshAsset.Get()
+                                                : BuckleClosedMeshAsset.Get());
+      }
+      TourniquetBuckleMesh->AttachToComponent(
+          Body, FAttachmentTransformRules::KeepWorldTransform);
+      TourniquetBuckleMesh->RegisterComponent();
+      EnsureBlueGrayMaterials(TourniquetBuckleMesh);
+    }
+  }
 
-    TourniquetBandMesh->SetWorldLocationAndRotation(BandLoc, BandRot);
-    TourniquetBandMesh->SetWorldScale3D(FVector(0.095f, 0.095f, 0.022f));
-    TourniquetBandMesh->SetVisibility(true);
+  if (TourniquetTailMeshes.Num() == 0 && GetOwner()) {
+    UStaticMesh *CubeMesh =
+        LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    UMaterialInterface *BlueMat = LoadObject<UMaterialInterface>(
+        nullptr, TEXT("/Game/RefAssets/VIDAEnfermagem/MaterialLibrary/"
+                      "SimpleColors/M_Blue.M_Blue"));
+    for (int32 i = 0; i < 2; ++i) {
+      const FName TailName(*FString::Printf(TEXT("TourniquetTail_%d"), i));
+      if (UStaticMeshComponent *Tail =
+              NewObject<UStaticMeshComponent>(GetOwner(), TailName)) {
+        Tail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        if (CubeMesh) {
+          Tail->SetStaticMesh(CubeMesh);
+        }
+        if (BlueMat) {
+          Tail->SetMaterial(0, BlueMat);
+        } else if (TourniquetBandMaterial) {
+          Tail->SetMaterial(0, TourniquetBandMaterial);
+        }
+        Tail->AttachToComponent(Body,
+                                FAttachmentTransformRules::KeepWorldTransform);
+        Tail->RegisterComponent();
+        TourniquetTailMeshes.Add(Tail);
+      }
+    }
+  }
+
+  const float TargetTight =
+      (TourniquetState == ETourniquetState::Tightened)
+          ? 1.0f
+          : (ManualTightnessPreview >= 0.0f ? ManualTightnessPreview : 0.0f);
+  TourniquetVisualTightness =
+      FMath::FInterpTo(TourniquetVisualTightness, TargetTight, DeltaTime, 8.0f);
+
+  FVector BandLoc, ArmAxis, AnteriorDir;
+  if (GetTourniquetArmTransform(BandLoc, ArmAxis, AnteriorDir)) {
+    float AntRadius = 5.55f, LatRadius = 5.75f;
+    GetTourniquetArmRadii(AntRadius, LatRadius);
+    const FVector SideDir =
+        FVector::CrossProduct(ArmAxis, AnteriorDir).GetSafeNormal();
+
+    const float ReleaseExpand =
+        (TourniquetState == ETourniquetState::Released) ? 1.16f : 1.0f;
+    const float RadialPad =
+        FMath::Lerp(0.75f, 0.20f, TourniquetVisualTightness);
+    const float BandAntRadius = (AntRadius + RadialPad) * ReleaseExpand;
+    const float BandLatRadius = (LatRadius + RadialPad) * ReleaseExpand;
+    const FRotator BandRot =
+        FRotationMatrix::MakeFromZX(ArmAxis, AnteriorDir).Rotator();
+
+    // Faixa elástica azul contornando exatamente o bíceps medido (2.6 cm de
+    // largura)
+    if (TourniquetBandMesh) {
+      TourniquetBandMesh->SetWorldLocationAndRotation(BandLoc, BandRot);
+      TourniquetBandMesh->SetWorldScale3D(
+          FVector((BandAntRadius * 2.0f) / 100.0f,
+                  (BandLatRadius * 2.0f) / 100.0f, 0.026f));
+      TourniquetBandMesh->SetVisibility(true);
+    }
+
+    if (TourniquetBandMaterial) {
+      const FLinearColor BandColor = FMath::Lerp(
+          FLinearColor(0.08f, 0.54f, 0.94f, 1.0f),
+          FLinearColor(0.03f, 0.34f, 0.80f, 1.0f), TourniquetVisualTightness);
+      TourniquetBandMaterial->SetVectorParameterValue(TEXT("Color"), BandColor);
+    }
+
+    // Mantém o mesmo anel+fivela fechado desde o momento em que envolve o braço
+    // (apenas mais frouxo enquanto não é apertado, apertando ao puxar a trava)
+    if (TourniquetBuckleMesh) {
+      UStaticMesh *WantedMesh = BuckleClosedMeshAsset
+                                    ? BuckleClosedMeshAsset.Get()
+                                    : BuckleOpenMeshAsset.Get();
+      if (WantedMesh && TourniquetBuckleMesh->GetStaticMesh() != WantedMesh) {
+        TourniquetBuckleMesh->SetStaticMesh(WantedMesh);
+        EnsureBlueGrayMaterials(TourniquetBuckleMesh);
+      }
+
+      if (WantedMesh == BuckleClosedMeshAsset.Get() && WantedMesh) {
+        // S_TourniquetBuckle_Closed: o furo da alça passa pelo eixo Y local!
+        // LoopCenter local = (0.86, 0.968, 0.213), Diametro loop = 1.307,
+        // largura Y = 0.548 Direcao da trava (Sec[1]) no plano X-Z = (0.739, 0,
+        // 0.674)
+        const FVector LoopX =
+            (AnteriorDir * 0.739f + SideDir * 0.674f).GetSafeNormal();
+        const FRotator BuckleRot =
+            FRotationMatrix::MakeFromXY(LoopX, ArmAxis).Rotator();
+        const float MaxDiam =
+            FMath::Max(BandAntRadius, BandLatRadius) * 2.0f + 0.35f;
+        const float LoopScaleXZ = MaxDiam / 1.307f;
+        const float LoopScaleY = 2.8f / 0.548f;
+        const FVector LoopScale(LoopScaleXZ, LoopScaleY, LoopScaleXZ);
+        const FVector CenterOffset =
+            BuckleRot.RotateVector(FVector(0.86f, 0.968f, 0.213f) * LoopScale);
+        TourniquetBuckleMesh->SetWorldLocationAndRotation(
+            BandLoc - CenterOffset, BuckleRot);
+        TourniquetBuckleMesh->SetWorldScale3D(LoopScale);
+        TourniquetBuckleMesh->SetVisibility(true);
+      }
+    }
+
+    // Duas pontas elásticas saindo da trava (para cima rumo ao ombro quando
+    // correto, ou p/ baixo no erro EC)
+    const FVector TipDirAlongArm = bTourniquetTipsUpward ? -ArmAxis : ArmAxis;
+    const FVector ClaspSurfaceSpot =
+        BandLoc + AnteriorDir * (BandAntRadius + 0.95f);
+    for (int32 i = 0; i < TourniquetTailMeshes.Num(); ++i) {
+      UStaticMeshComponent *Tail = TourniquetTailMeshes[i];
+      if (!Tail) {
+        continue;
+      }
+      const float SideSign = (i == 0) ? -1.0f : 1.0f;
+      const float TailLen = FMath::Lerp(3.6f, 6.8f, TourniquetVisualTightness);
+      const FVector TailDir = (TipDirAlongArm * 0.90f + AnteriorDir * 0.36f +
+                               SideDir * (SideSign * 0.22f))
+                                  .GetSafeNormal();
+      const FRotator TailRot =
+          FRotationMatrix::MakeFromZX(TailDir, AnteriorDir).Rotator();
+      const FVector TailPos = ClaspSurfaceSpot + SideDir * (SideSign * 0.65f) +
+                              TailDir * (TailLen * 0.45f);
+      Tail->SetWorldLocationAndRotation(TailPos, TailRot);
+      Tail->SetWorldScale3D(FVector(0.0028f, 0.0135f, TailLen / 100.0f));
+      Tail->SetVisibility(bShowBand);
+    }
+  }
+}
+
+void UPatientProcedureComponent::EnsureVeinSkinResources() {
+  if (!BaseSkinColorTexture) {
+    if (EmanuelBodySkinMaterial) {
+      UTexture *ParamTex = nullptr;
+      if (EmanuelBodySkinMaterial->GetTextureParameterValue(
+              FMaterialParameterInfo(TEXT("Color_MAIN")), ParamTex)) {
+        BaseSkinColorTexture = Cast<UTexture2D>(ParamTex);
+      }
+    }
+    if (!BaseSkinColorTexture) {
+      BaseSkinColorTexture = LoadObject<UTexture2D>(
+          nullptr,
+          TEXT("/Game/MetaHumans/Emanuel/Body/BodyBaseColor.BodyBaseColor"));
+    }
+  }
+
+  if (!SkinVeinRenderTarget && BaseSkinColorTexture && GetWorld()) {
+    const bool bSrcSRGB = BaseSkinColorTexture->SRGB;
+    const int32 RTSize = 2048;
+    SkinVeinRenderTarget = NewObject<UCanvasRenderTarget2D>(
+        GetOwner() ? Cast<UObject>(GetOwner()) : Cast<UObject>(this),
+        TEXT("EmanuelVeinSkinRT"));
+    if (SkinVeinRenderTarget) {
+      SkinVeinRenderTarget->RenderTargetFormat =
+          bSrcSRGB ? RTF_RGBA8_SRGB : RTF_RGBA8;
+      SkinVeinRenderTarget->SRGB = bSrcSRGB;
+      // TargetGamma = 1.0 evita dupla conversao pow(1/2.2) pelo Canvas quando
+      // ETextureCreateFlags::SRGB ja realiza Linear -> sRGB no hardware da GPU
+      SkinVeinRenderTarget->TargetGamma = 1.0f;
+      SkinVeinRenderTarget->bAutoGenerateMips = false;
+      SkinVeinRenderTarget->AddressX = TA_Wrap;
+      SkinVeinRenderTarget->AddressY = TA_Wrap;
+      SkinVeinRenderTarget->ClearColor = FLinearColor::Black;
+      SkinVeinRenderTarget->InitCustomFormat(RTSize, RTSize, PF_B8G8R8A8,
+                                             !bSrcSRGB);
+      SkinVeinRenderTarget->UpdateResourceImmediate(false);
+    }
+  }
+
+  if (!VeinBrushTexture) {
+    constexpr int32 BrushDim = 64;
+    VeinBrushTexture =
+        UTexture2D::CreateTransient(BrushDim, BrushDim, PF_B8G8R8A8);
+    if (VeinBrushTexture) {
+      VeinBrushTexture->SRGB = true;
+      VeinBrushTexture->AddressX = TA_Clamp;
+      VeinBrushTexture->AddressY = TA_Clamp;
+      if (FTexturePlatformData *PlatData =
+              VeinBrushTexture->GetPlatformData()) {
+        if (PlatData->Mips.Num() > 0) {
+          FByteBulkData &Bulk = PlatData->Mips[0].BulkData;
+          if (uint8 *Pixels =
+                  static_cast<uint8 *>(Bulk.Lock(LOCK_READ_WRITE))) {
+            const float Half = (BrushDim - 1) * 0.5f;
+            for (int32 y = 0; y < BrushDim; ++y) {
+              for (int32 x = 0; x < BrushDim; ++x) {
+                const float dx = (x - Half) / Half;
+                const float dy = (y - Half) / Half;
+                const float r2 = dx * dx + dy * dy;
+                const float AlphaF =
+                    (r2 >= 1.0f) ? 0.0f : FMath::Exp(-3.6f * r2) * (1.0f - r2);
+                const int32 Idx = (y * BrushDim + x) * 4;
+                Pixels[Idx + 0] = 255; // B
+                Pixels[Idx + 1] = 255; // G
+                Pixels[Idx + 2] = 255; // R
+                Pixels[Idx + 3] = static_cast<uint8>(
+                    FMath::Clamp(AlphaF * 255.0f, 0.0f, 255.0f));
+              }
+            }
+            Bulk.Unlock();
+          }
+        }
+      }
+      VeinBrushTexture->UpdateResource();
+    }
+  }
+}
+
+void UPatientProcedureComponent::BuildForearmVeinUVPaths(
+    const FVector &WorldFossaUp, const FVector &WorldLateral) {
+  bBuiltForearmVeinUVs = true;
+  ForearmVeinUVPaths.Reset();
+
+  USkeletalMeshComponent *Body = BodyMesh.Get();
+  USkeletalMesh *SkelAsset = Body ? Body->GetSkeletalMeshAsset() : nullptr;
+  if (!SkelAsset || !SkelAsset->GetResourceForRendering()) {
+    return;
+  }
+  const FSkeletalMeshRenderData *SRD = SkelAsset->GetResourceForRendering();
+  if (SRD->LODRenderData.Num() == 0) {
+    return;
+  }
+
+  const FReferenceSkeleton &RefSkel = SkelAsset->GetRefSkeleton();
+  const int32 LowIdx = RefSkel.FindBoneIndex(TEXT("lowerarm_r"));
+  const int32 HandIdx = RefSkel.FindBoneIndex(TEXT("hand_r"));
+  if (LowIdx == INDEX_NONE || HandIdx == INDEX_NONE) {
+    return;
+  }
+
+  TArray<FTransform> CompSpace;
+  FAnimationRuntime::FillUpComponentSpaceTransforms(
+      RefSkel, RefSkel.GetRefBonePose(), CompSpace);
+  const FTransform &LowerBoneCS = CompSpace[LowIdx];
+  const FVector HandLocal =
+      LowerBoneCS.InverseTransformPosition(CompSpace[HandIdx].GetLocation());
+  const float ForearmLen = HandLocal.Size();
+  if (ForearmLen < 12.0f) {
+    return;
+  }
+  const FVector LocalForearmAxis = HandLocal.GetSafeNormal();
+
+  // Converte a direcao anterior da fossa cubital viva para o espaco local do
+  // osso lowerarm_r
+  const FTransform LiveLowerXform =
+      Body->GetSocketTransform(TEXT("lowerarm_r"));
+  FVector LocalUp = LiveLowerXform.InverseTransformVectorNoScale(WorldFossaUp);
+  LocalUp = (LocalUp -
+             LocalForearmAxis * FVector::DotProduct(LocalUp, LocalForearmAxis))
+                .GetSafeNormal();
+  FVector LocalLat = LiveLowerXform.InverseTransformVectorNoScale(WorldLateral);
+  LocalLat = (LocalLat - LocalForearmAxis *
+                             FVector::DotProduct(LocalLat, LocalForearmAxis))
+                 .GetSafeNormal();
+  if (LocalUp.IsNearlyZero() || LocalLat.IsNearlyZero()) {
+    return;
+  }
+
+  const FSkeletalMeshLODRenderData &LOD = SRD->LODRenderData[0];
+  const uint32 NumVerts =
+      LOD.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
+  TArray<uint32> Indices;
+  LOD.MultiSizeIndexContainer.GetIndexBuffer(Indices);
+
+  struct FFossaTri {
+    FVector P0, P1, P2;
+    FVector2D UV0, UV1, UV2;
+  };
+  TArray<FFossaTri> FossaTris;
+  FossaTris.Reserve(512);
+
+  for (int32 t = 0; t + 2 < Indices.Num(); t += 3) {
+    const uint32 I0 = Indices[t];
+    const uint32 I1 = Indices[t + 1];
+    const uint32 I2 = Indices[t + 2];
+    if (I0 >= NumVerts || I1 >= NumVerts || I2 >= NumVerts) {
+      continue;
+    }
+    const FVector P0 = LowerBoneCS.InverseTransformPosition(FVector(
+        LOD.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(I0)));
+    const float Along0 = FVector::DotProduct(P0, LocalForearmAxis);
+    if (Along0 < -2.2f || Along0 > 8.2f) {
+      continue;
+    }
+    const FVector Rad0 = P0 - LocalForearmAxis * Along0;
+    if (Rad0.SizeSquared() > 8.5f * 8.5f ||
+        FVector::DotProduct(Rad0, LocalUp) < -1.0f) {
+      continue;
+    }
+
+    const FVector P1 = LowerBoneCS.InverseTransformPosition(FVector(
+        LOD.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(I1)));
+    const FVector P2 = LowerBoneCS.InverseTransformPosition(FVector(
+        LOD.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(I2)));
+
+    const FVector2f rawUV0 =
+        LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(I0, 0);
+    const FVector2f rawUV1 =
+        LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(I1, 0);
+    const FVector2f rawUV2 =
+        LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(I2, 0);
+    const FVector2D UV0(rawUV0.X, rawUV0.Y);
+    const FVector2D UV1(rawUV1.X, rawUV1.Y);
+    const FVector2D UV2(rawUV2.X, rawUV2.Y);
+
+    // Ignora triangulos que cruzam costura UV
+    if (FVector2D::DistSquared(UV0, UV1) > 0.04f ||
+        FVector2D::DistSquared(UV1, UV2) > 0.04f ||
+        FVector2D::DistSquared(UV2, UV0) > 0.04f) {
+      continue;
+    }
+
+    FossaTris.Add({P0, P1, P2, UV0, UV1, UV2});
+  }
+
+  if (FossaTris.Num() == 0) {
+    return;
+  }
+
+  auto ProjectPointToUV = [&](const FVector &Pt, FVector2D &OutUV) -> bool {
+    float BestDistSq = FLT_MAX;
+    bool bFound = false;
+    for (const FFossaTri &Tri : FossaTris) {
+      const FVector Closest =
+          FMath::ClosestPointOnTriangleToPoint(Pt, Tri.P0, Tri.P1, Tri.P2);
+      const float DSq = FVector::DistSquared(Pt, Closest);
+      if (DSq < BestDistSq) {
+        BestDistSq = DSq;
+        const FVector Bary =
+            FMath::ComputeBaryCentric2D(Closest, Tri.P0, Tri.P1, Tri.P2);
+        const FVector2D RawUV =
+            Tri.UV0 * Bary.X + Tri.UV1 * Bary.Y + Tri.UV2 * Bary.Z;
+        auto Wrap01 = [](double V) -> double {
+          double R = FMath::Fmod(V, 1.0);
+          return (R < 0.0) ? (R + 1.0) : R;
+        };
+        OutUV = FVector2D(Wrap01(RawUV.X), Wrap01(RawUV.Y));
+        bFound = true;
+      }
+    }
+    return bFound;
+  };
+
+  constexpr int32 NumSamples = 26;
+  ForearmVeinUVPaths.SetNum(3);
+  // Desloca ~38 graus para -LocalLat (centro-direito anterior da fossa cubital)
+  constexpr float BaseShiftRad = -0.66f;
+  for (int32 v = 0; v < 3; ++v) {
+    for (int32 s = 0; s < NumSamples; ++s) {
+      const float T = (float)s / (float)(NumSamples - 1);
+      float AlongCm = 0.0f;
+      float LatCm = 0.0f;
+      if (v == 0) {
+        // Cefálica (borda externa da fossa cubital)
+        AlongCm = FMath::Lerp(0.6f, 5.8f, T);
+        LatCm = 0.95f + 0.22f * FMath::Sin(T * PI) - 0.10f * T;
+      } else if (v == 1) {
+        // Basílica (borda interna da fossa cubital)
+        AlongCm = FMath::Lerp(0.7f, 5.6f, T);
+        LatCm = -0.95f - 0.20f * FMath::Sin(T * PI) + 0.10f * T;
+      } else {
+        // Mediana Cubital (ponte oblíqua central na fossa cubital)
+        AlongCm = FMath::Lerp(1.8f, 3.9f, T) + 0.25f * FMath::Sin(T * PI);
+        LatCm = FMath::Lerp(0.98f, -0.96f, T);
+      }
+      const float SurfAngle = BaseShiftRad + (LatCm / 5.0f);
+      const FVector RadialDir =
+          (LocalUp * FMath::Cos(SurfAngle) + LocalLat * FMath::Sin(SurfAngle))
+              .GetSafeNormal();
+      const FVector QueryPt = LocalForearmAxis * AlongCm + RadialDir * 5.2f;
+      FVector2D UV;
+      if (ProjectPointToUV(QueryPt, UV)) {
+        ForearmVeinUVPaths[v].Add(UV);
+      }
+    }
+  }
+
+  UE_LOG(LogTemp, Warning,
+         TEXT("PatientProcedure: Mapeamento UV da fossa cubital gerado "
+              "(Tris=%d, Cef=%d, Bas=%d, Med=%d)."),
+         FossaTris.Num(), ForearmVeinUVPaths[0].Num(),
+         ForearmVeinUVPaths[1].Num(), ForearmVeinUVPaths[2].Num());
+}
+
+void UPatientProcedureComponent::RedrawSkinVeins(float TurgorAlpha) {
+  EnsureVeinSkinResources();
+  if (!BaseSkinColorTexture || !SkinVeinRenderTarget) {
+    return;
+  }
+
+  auto AssignSkinTexture = [&](UTexture *TexToAssign) {
+    for (const TWeakObjectPtr<UMaterialInstanceDynamic> &WeakMat :
+         BodySkinMaterials) {
+      if (UMaterialInstanceDynamic *Mat = WeakMat.Get()) {
+        Mat->SetTextureParameterValue(TEXT("Color_MAIN"), TexToAssign);
+      }
+    }
+  };
+
+  if (TurgorAlpha <= 0.02f || ForearmVeinUVPaths.Num() == 0) {
+    AssignSkinTexture(BaseSkinColorTexture);
+    LastRenderedVeinTurgor = 0.0f;
+    return;
+  }
+
+  UCanvas *Canvas = nullptr;
+  FVector2D CanvasSize = FVector2D::ZeroVector;
+  FDrawToRenderTargetContext Context;
+  UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(
+      this, SkinVeinRenderTarget, Canvas, CanvasSize, Context);
+
+  if (Canvas && CanvasSize.X > 1.0f) {
+    // 1. Copia a textura original real do Emanuel como base 100% fiel
+    Canvas->K2_DrawTexture(BaseSkinColorTexture, FVector2D::ZeroVector,
+                           CanvasSize, FVector2D::ZeroVector,
+                           FVector2D::UnitVector, FLinearColor::White,
+                           BLEND_Opaque);
+
+    if (VeinBrushTexture) {
+      for (int32 v = 0; v < ForearmVeinUVPaths.Num(); ++v) {
+        const TArray<FVector2D> &Path = ForearmVeinUVPaths[v];
+        if (Path.Num() < 2) {
+          continue;
+        }
+        const float VesselThickMul = (v == 2) ? 1.18f : 0.96f;
+
+        for (int32 s = 0; s + 1 < Path.Num(); ++s) {
+          const FVector2D P0 = Path[s] * CanvasSize;
+          const FVector2D P1 = Path[s + 1] * CanvasSize;
+          const FVector2D Delta = P1 - P0;
+          const float DistPx = Delta.Size();
+          if (DistPx > CanvasSize.X * 0.15f) {
+            continue;
+          }
+          const FVector2D Tang =
+              (DistPx > 0.01f) ? (Delta / DistPx) : FVector2D(1.0f, 0.0f);
+          const FVector2D Norm2D(-Tang.Y, Tang.X);
+
+          const int32 SubSteps = FMath::Max(1, FMath::CeilToInt(DistPx / 3.5f));
+          for (int32 k = 0; k <= SubSteps; ++k) {
+            const float SubFrac = (float)k / (float)SubSteps;
+            const float GlobalT =
+                ((float)s + SubFrac) / (float)(Path.Num() - 1);
+            const float EndFade = FMath::Pow(
+                FMath::Clamp(FMath::Sin(GlobalT * PI), 0.0f, 1.0f), 0.65f);
+            const float Alpha = TurgorAlpha * EndFade;
+            if (Alpha <= 0.01f) {
+              continue;
+            }
+            const FVector2D Center = FMath::Lerp(P0, P1, SubFrac);
+
+            auto Stamp = [&](const FVector2D &Pos, float DiamPx,
+                             const FLinearColor &Col) {
+              const FVector2D HalfSz(DiamPx * 0.5f, DiamPx * 0.5f);
+              Canvas->K2_DrawTexture(
+                  VeinBrushTexture, Pos - HalfSz, FVector2D(DiamPx, DiamPx),
+                  FVector2D::ZeroVector, FVector2D::UnitVector, Col,
+                  BLEND_Translucent);
+            };
+
+            // Halo subcutaneo bem sutil (compensa o empilhamento dos sub-passos)
+            Stamp(Center, 11.0f * VesselThickMul,
+                  FLinearColor(0.042f, 0.056f, 0.062f, 0.052f * Alpha));
+
+            // Micro-sombra lateral + brilho sutil de pele para sugerir relevo delicado
+            Stamp(Center + Norm2D * 1.8f, 5.0f * VesselThickMul,
+                  FLinearColor(0.018f, 0.018f, 0.022f, 0.032f * Alpha));
+            Stamp(Center - Norm2D * 1.6f, 4.5f * VesselThickMul,
+                  FLinearColor(0.120f, 0.066f, 0.040f, 0.038f * Alpha));
+
+            // Tronco venoso principal discreto (aparencia natural na pele parda)
+            Stamp(Center, 5.6f * VesselThickMul,
+                  FLinearColor(0.035f, 0.048f, 0.060f, 0.088f * Alpha));
+          }
+        }
+      }
+    }
+  }
+
+  UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
+  AssignSkinTexture(SkinVeinRenderTarget);
+  LastRenderedVeinTurgor = TurgorAlpha;
+}
+
+void UPatientProcedureComponent::UpdateVeinTurgorVisuals() {
+  // Oculta eventuais malhas 3D antigas: as veias agora sao pintadas direto na
+  // pele
+  for (UStaticMeshComponent *VeinComp : VeinVisualMeshes) {
+    if (VeinComp) {
+      VeinComp->SetVisibility(false);
+    }
+  }
+
+  USkeletalMeshComponent *Body = BodyMesh.Get();
+  const bool bShowVeins = Body && IsRightArmExposed() &&
+                          (TourniquetState == ETourniquetState::Tightened ||
+                           CurrentVeinTurgor > 0.42f) &&
+                          Body->DoesSocketExist(TEXT("lowerarm_r")) &&
+                          Body->DoesSocketExist(TEXT("hand_r"));
+
+  if (!bShowVeins) {
+    if (LastRenderedVeinTurgor > 0.0f) {
+      RedrawSkinVeins(0.0f);
+    }
+    return;
+  }
+
+  const float RawTurgor =
+      FMath::Clamp((CurrentVeinTurgor - 0.40f) / 0.60f, 0.0f, 1.0f);
+  const float TurgorAlpha = FMath::SmoothStep(0.0f, 1.0f, RawTurgor);
+
+  if (!bBuiltForearmVeinUVs) {
+    const FVector LowerLoc = Body->GetSocketLocation(TEXT("lowerarm_r"));
+    const FVector HandLoc = Body->GetSocketLocation(TEXT("hand_r"));
+    const FVector ForearmAxis = (HandLoc - LowerLoc).GetSafeNormal();
+    FVector FossaUp =
+        FVector::UpVector -
+        ForearmAxis * FVector::DotProduct(FVector::UpVector, ForearmAxis);
+    if (FossaUp.SizeSquared() < KINDA_SMALL_NUMBER) {
+      FossaUp = FVector::UpVector;
+    }
+    FossaUp.Normalize();
+    const FVector LateralAxis =
+        FVector::CrossProduct(FossaUp, ForearmAxis).GetSafeNormal();
+    BuildForearmVeinUVPaths(FossaUp, LateralAxis);
+  }
+
+  if (FMath::Abs(TurgorAlpha - LastRenderedVeinTurgor) >= 0.035f ||
+      (TurgorAlpha > 0.98f && LastRenderedVeinTurgor < 0.98f)) {
+    RedrawSkinVeins(TurgorAlpha);
   }
 }
 
 void UPatientProcedureComponent::UpdateRolledSleeveCuffVisual() {
-  // Enquanto a manga comprida estiver inteira no casaco, mantém o cilindro auxiliar oculto
+  // Enquanto a manga comprida estiver inteira no casaco, mantém o cilindro
+  // auxiliar oculto
   if (RolledSleeveCuffMesh) {
     RolledSleeveCuffMesh->SetVisibility(false);
   }
 }
 
 void UPatientProcedureComponent::ApplyTourniquet(bool bTighten) {
+  ManualTightnessPreview = -1.0f;
   TourniquetState =
       bTighten ? ETourniquetState::Tightened : ETourniquetState::AppliedLoosely;
   TourniquetTightDuration = 0.0f;
+  TourniquetReleaseFade = 0.0f;
   bWarnedTourniquetOvertime = false;
+  TourniquetLookTimer = 1.9f;
 
-  UpdateTourniquetVisual();
+  UpdateTourniquetVisual(0.0f);
   OnTourniquetChanged.Broadcast(TourniquetState, TourniquetTightDuration);
 
   UE_LOG(LogTemp, Warning,
@@ -494,8 +1319,11 @@ void UPatientProcedureComponent::ApplyTourniquet(bool bTighten) {
 }
 
 void UPatientProcedureComponent::ReleaseTourniquet() {
+  ManualTightnessPreview = -1.0f;
   TourniquetState = ETourniquetState::Released;
-  UpdateTourniquetVisual();
+  TourniquetReleaseFade = 0.65f;
+  TourniquetLookTimer = 1.6f;
+  UpdateTourniquetVisual(0.0f);
   OnTourniquetChanged.Broadcast(TourniquetState, TourniquetTightDuration);
 
   UE_LOG(LogTemp, Warning,

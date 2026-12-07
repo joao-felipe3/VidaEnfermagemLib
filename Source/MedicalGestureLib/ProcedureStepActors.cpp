@@ -1,5 +1,6 @@
 #include "ProcedureStepActors.h"
 #include "HandDryingStation.h"
+#include "TourniquetStation.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -444,9 +445,10 @@ void AProcedureInteractiveTarget::SpawnNativeActionBubble() {
   // na região acione a bolha assim que ela nasce
   Bubble->SetActorEnableCollision(false);
 
-  // Escala ergonômica (~30 cm) para caber perfeitamente sobre a
-  // calha/braço/bandeja
-  Bubble->SetActorScale3D(FVector(0.65f, 0.65f, 0.65f));
+  // Escala ergonômica (~30 cm, ou mais compacta ~12 cm na fossa cubital para não cobrir as veias nem o garrote)
+  const float BubbleScale =
+      (StepNumber == 11 || StepNumber == 12) ? 0.24f : 0.65f;
+  Bubble->SetActorScale3D(FVector(BubbleScale, BubbleScale, BubbleScale));
 
   // Oculta a esfera opaca de fallback para exibir apenas a bolha azul nativa
   if (BubbleMesh) {
@@ -803,12 +805,55 @@ void AClinicalProcedureDirector::Tick(float DeltaTime) {
         PC->WasInputKeyJustPressed(EKeys::N)) {
       if (DryingStation && DryingStation->IsStationActive()) {
         DryingStation->ForceCompleteDrying();
+      } else if (TourniquetStation &&
+                 TourniquetStation->GetCurrentPhase() !=
+                     ETourniquetStepPhase::Idle &&
+                 TourniquetStation->GetCurrentPhase() !=
+                     ETourniquetStepPhase::TightenedMonitor) {
+        TourniquetStation->ForceAdvanceDebug();
       } else if (!bProcedureStarted) {
         StartProcedure();
       } else if (CurrentActiveTarget && IsValid(CurrentActiveTarget)) {
         CurrentActiveTarget->TriggerInteraction();
       }
     }
+  }
+}
+
+ATourniquetStation *
+AClinicalProcedureDirector::GetOrSpawnTourniquetStation() {
+  if (!TourniquetStation || !IsValid(TourniquetStation)) {
+    TourniquetStation = ATourniquetStation::GetOrSpawnStation(this);
+  }
+  if (TourniquetStation) {
+    TourniquetStation->OnTourniquetAppliedCompleted.AddUniqueDynamic(
+        this, &AClinicalProcedureDirector::HandleTourniquetAppliedFromStation);
+    TourniquetStation->OnTourniquetReleasedCompleted.AddUniqueDynamic(
+        this,
+        &AClinicalProcedureDirector::HandleTourniquetReleasedFromStation);
+  }
+  return TourniquetStation;
+}
+
+void AClinicalProcedureDirector::HandleTourniquetAppliedFromStation() {
+  if (CurrentStepNumber == 10) {
+    UE_LOG(LogTemp, Warning,
+           TEXT("ClinicalProcedureDirector: Etapa 10 concluída via "
+                "TourniquetStation! Avançando para Etapas 11 & 12..."));
+    bWaitingForNextStep = true;
+    TransitionTimer = 1.6f;
+    PendingStepNumber = 11;
+  }
+}
+
+void AClinicalProcedureDirector::HandleTourniquetReleasedFromStation() {
+  if (CurrentStepNumber == 13) {
+    UE_LOG(LogTemp, Warning,
+           TEXT("ClinicalProcedureDirector: Etapa 13 concluída via "
+                "TourniquetStation! Avançando para encerramento..."));
+    bWaitingForNextStep = true;
+    TransitionTimer = 1.4f;
+    PendingStepNumber = 99;
   }
 }
 
@@ -1274,6 +1319,11 @@ void AClinicalProcedureDirector::SpawnTargetForCurrentStep() {
         TEXT("Toque na bolha: Conferir os 7 materiais na bandeja clínica");
     break;
   case 10:
+    if (ATourniquetStation *TStation = GetOrSpawnTourniquetStation()) {
+      TStation->ActivateApplyStep(GetProcedureComponent());
+      OnStepChanged.Broadcast(10, TEXT("ETAPA 10 [EXTREMAMENTE CRÍTICA]"));
+      return;
+    }
     Title = TEXT("ETAPA 10 [EXTREMAMENTE CRÍTICA]");
     Instruction =
         TEXT("Toque na bolha: Aplicar garrote 7 a 10 cm acima do cotovelo");
@@ -1285,6 +1335,11 @@ void AClinicalProcedureDirector::SpawnTargetForCurrentStep() {
         TEXT("Toque na bolha: Palpar e selecionar a Veia Mediana Cubital");
     break;
   case 13:
+    if (ATourniquetStation *TStation = GetOrSpawnTourniquetStation()) {
+      TStation->ActivateReleaseStep(GetProcedureComponent());
+      OnStepChanged.Broadcast(13, TEXT("ETAPA 13 [EXTREMAMENTE CRÍTICA]"));
+      return;
+    }
     Title = TEXT("ETAPA 13 [MUITO CRÍTICA]");
     Instruction =
         TEXT("Toque na bolha: Soltar o garrote (evitar hemoconcentração)");
@@ -1449,6 +1504,19 @@ AClinicalProcedureDirector::CalculateTargetLocationForStep(int32 StepNum) {
 
   // 5. Etapas 11 & 12: Fossa antecubital (Veia Mediana Cubital)
   if (StepNum == 11 || StepNum == 12) {
+    if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("lowerarm_r")) &&
+        BodyMesh->DoesSocketExist(TEXT("hand_r"))) {
+      const FVector LowLoc = BodyMesh->GetSocketLocation(TEXT("lowerarm_r"));
+      const FVector HandLoc = BodyMesh->GetSocketLocation(TEXT("hand_r"));
+      const FVector ForearmDir = (HandLoc - LowLoc).GetSafeNormal();
+      return LowLoc + ForearmDir * 3.5f + FVector(0.0f, 0.0f, 6.0f);
+    }
+    FVector FossaLoc;
+    if (UPatientProcedureComponent *Proc = GetProcedureComponent()) {
+      if (Proc->GetCubitalFossaLocation(FossaLoc)) {
+        return FossaLoc + FVector(0.0f, 0.0f, 3.5f);
+      }
+    }
     if (BodyMesh && BodyMesh->DoesSocketExist(TEXT("lowerarm_r"))) {
       return BodyMesh->GetSocketLocation(TEXT("lowerarm_r")) +
              ForwardDir * 10.0f + FVector(0.0f, 0.0f, 12.0f);

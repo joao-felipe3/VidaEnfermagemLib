@@ -225,6 +225,26 @@ public:
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Procedure|Tourniquet")
   float MaxSafeTourniquetDuration = 60.0f;
 
+  /** Retorna localização anatômica do garrote (7-10 cm acima da prega cubital),
+   * eixo do braço e normal anterior */
+  UFUNCTION(BlueprintPure, Category = "Procedure|Tourniquet")
+  bool GetTourniquetArmTransform(FVector &OutBandLocation,
+                                 FVector &OutArmAxis,
+                                 FVector &OutAnteriorDir) const;
+
+  /** Retorna raios anatômicos (anterior e lateral) medidos no bíceps para ajuste do garrote */
+  UFUNCTION(BlueprintPure, Category = "Procedure|Tourniquet")
+  void GetTourniquetArmRadii(float &OutAnteriorRadius,
+                             float &OutLateralRadius) const;
+
+  /** Define pré-visualização contínua de aperto/direção das pontas do torniquete */
+  UFUNCTION(BlueprintCallable, Category = "Procedure|Tourniquet")
+  void SetTourniquetVisualPreview(float TightnessAlpha, bool bUpwardTips = true);
+
+  /** Retorna posição central aproximada da fossa cubital para palpação/veias */
+  UFUNCTION(BlueprintPure, Category = "Procedure|Veins")
+  bool GetCubitalFossaLocation(FVector &OutFossaLocation) const;
+
   /** Aplica e aperta o torniquete no braço */
   UFUNCTION(BlueprintCallable, Category = "Procedure|Tourniquet")
   void ApplyTourniquet(bool bTighten = true);
@@ -328,7 +348,8 @@ private:
   void ResolvePatientReferences();
   void UpdateArmOffsets(float DeltaTime);
   void ApplyClothingVisuals();
-  void UpdateTourniquetVisual();
+  void UpdateTourniquetVisual(float DeltaTime);
+  void UpdateVeinTurgorVisuals();
   void UpdateRolledSleeveCuffVisual();
 
   TWeakObjectPtr<class UPatientLookAtComponent> LookAtComponent;
@@ -345,6 +366,46 @@ private:
   TObjectPtr<class UStaticMeshComponent> TourniquetBandMesh = nullptr;
 
   UPROPERTY(Transient)
+  TObjectPtr<class UStaticMeshComponent> TourniquetBuckleMesh = nullptr;
+
+  UPROPERTY(Transient)
+  TArray<TObjectPtr<class UStaticMeshComponent>> TourniquetTailMeshes;
+
+  UPROPERTY(Transient)
+  TObjectPtr<class UStaticMesh> BuckleOpenMeshAsset = nullptr;
+
+  UPROPERTY(Transient)
+  TObjectPtr<class UStaticMesh> BuckleClosedMeshAsset = nullptr;
+
+  UPROPERTY(Transient)
+  TObjectPtr<class UMaterialInstanceDynamic> TourniquetBandMaterial = nullptr;
+
+  UPROPERTY(Transient)
+  TArray<TObjectPtr<class UStaticMeshComponent>> VeinVisualMeshes;
+
+  UPROPERTY(Transient)
+  TObjectPtr<class UMaterialInstanceDynamic> VeinVisualMaterial = nullptr;
+
+  TArray<TWeakObjectPtr<class UMaterialInstanceDynamic>> BodySkinMaterials;
+
+  UPROPERTY(Transient)
+  TObjectPtr<class UTexture2D> BaseSkinColorTexture = nullptr;
+
+  UPROPERTY(Transient)
+  TObjectPtr<class UCanvasRenderTarget2D> SkinVeinRenderTarget = nullptr;
+
+  UPROPERTY(Transient)
+  TObjectPtr<class UTexture2D> VeinBrushTexture = nullptr;
+
+  TArray<TArray<FVector2D>> ForearmVeinUVPaths;
+  bool bBuiltForearmVeinUVs = false;
+  float LastRenderedVeinTurgor = -1.0f;
+  void EnsureVeinSkinResources();
+  void BuildForearmVeinUVPaths(const FVector &WorldFossaUp,
+                               const FVector &WorldLateral);
+  void RedrawSkinVeins(float TurgorAlpha);
+
+  UPROPERTY(Transient)
   TObjectPtr<class UStaticMeshComponent> RolledSleeveCuffMesh = nullptr;
 
   // Armazenamento da pose relaxada original para interpolação reversa
@@ -357,4 +418,17 @@ private:
 
   bool bWarnedTourniquetOvertime = false;
   float SleeveLookTimer = 0.0f;
+  float TourniquetLookTimer = 0.0f;
+  float TourniquetVisualTightness = 0.0f;
+  float TourniquetReleaseFade = 0.0f;
+  float ManualTightnessPreview = -1.0f;
+  bool bTourniquetTipsUpward = true;
+  bool bLoadedBuckleAssets = false;
+  mutable bool bMeasuredArmCrossSection = false;
+  mutable float CachedArmAntRadius = 5.55f;
+  mutable float CachedArmLatRadius = 5.75f;
+  mutable FVector CachedArmBandLocalOffset = FVector::ZeroVector;
+  mutable float CachedFossaElbowRadius = 4.55f;
+  mutable float CachedFossaForearmRadius = 4.15f;
+  void MeasureArmCrossSectionIfNeeded() const;
 };
