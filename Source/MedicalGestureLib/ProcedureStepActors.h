@@ -291,6 +291,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnProcedureDirectorCompleted,
 
 class AHandDryingStation;
 class ATourniquetStation;
+class AVeinPalpationStation;
 
 UCLASS(Blueprintable, BlueprintType)
 class MEDICALGESTURELIB_API AClinicalProcedureDirector : public AActor {
@@ -371,6 +372,13 @@ public:
   UFUNCTION()
   void HandleTourniquetReleasedFromStation();
 
+  /** Retorna (ou instancia) a estação de palpação e seleção de veias (Etapas 11 e 12) */
+  UFUNCTION(BlueprintCallable, Category = "Procedure|Veins")
+  AVeinPalpationStation *GetOrSpawnVeinPalpationStation();
+
+  UFUNCTION()
+  void HandleVeinPalpationCompleted(EVeinType ChosenVein);
+
   /** Verdadeiro quando o diálogo clínico (perguntas ao paciente) já terminou */
   UFUNCTION(BlueprintPure, Category = "Procedure")
   bool IsDialogueFinished() const {
@@ -408,6 +416,9 @@ private:
 
   UPROPERTY()
   TObjectPtr<ATourniquetStation> TourniquetStation = nullptr;
+
+  UPROPERTY()
+  TObjectPtr<AVeinPalpationStation> VeinPalpationStation = nullptr;
 
   TWeakObjectPtr<UObject> BoundHygieneStoryObject;
   TArray<TWeakObjectPtr<AActor>> FinishedHygieneStepActors;

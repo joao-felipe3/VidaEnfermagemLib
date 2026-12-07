@@ -1,6 +1,7 @@
 #include "ProcedureStepActors.h"
 #include "HandDryingStation.h"
 #include "TourniquetStation.h"
+#include "VeinPalpationStation.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -811,6 +812,12 @@ void AClinicalProcedureDirector::Tick(float DeltaTime) {
                  TourniquetStation->GetCurrentPhase() !=
                      ETourniquetStepPhase::TightenedMonitor) {
         TourniquetStation->ForceAdvanceDebug();
+      } else if (VeinPalpationStation &&
+                 VeinPalpationStation->GetCurrentPhase() !=
+                     EVeinPalpationPhase::Idle &&
+                 VeinPalpationStation->GetCurrentPhase() !=
+                     EVeinPalpationPhase::Completed) {
+        VeinPalpationStation->ForceAdvanceDebug();
       } else if (!bProcedureStarted) {
         StartProcedure();
       } else if (CurrentActiveTarget && IsValid(CurrentActiveTarget)) {
@@ -854,6 +861,31 @@ void AClinicalProcedureDirector::HandleTourniquetReleasedFromStation() {
     bWaitingForNextStep = true;
     TransitionTimer = 1.4f;
     PendingStepNumber = 99;
+  }
+}
+
+AVeinPalpationStation *
+AClinicalProcedureDirector::GetOrSpawnVeinPalpationStation() {
+  if (!VeinPalpationStation || !IsValid(VeinPalpationStation)) {
+    VeinPalpationStation = AVeinPalpationStation::GetOrSpawnStation(this);
+  }
+  if (VeinPalpationStation) {
+    VeinPalpationStation->OnVeinPalpationCompleted.AddUniqueDynamic(
+        this, &AClinicalProcedureDirector::HandleVeinPalpationCompleted);
+  }
+  return VeinPalpationStation;
+}
+
+void AClinicalProcedureDirector::HandleVeinPalpationCompleted(
+    EVeinType ChosenVein) {
+  if (CurrentStepNumber == 11 || CurrentStepNumber == 12) {
+    UE_LOG(LogTemp, Warning,
+           TEXT("ClinicalProcedureDirector: Etapas 11 & 12 concluídas via "
+                "VeinPalpationStation (Veia=%d)! Avançando para Etapa 13..."),
+           static_cast<int32>(ChosenVein));
+    bWaitingForNextStep = true;
+    TransitionTimer = 1.6f;
+    PendingStepNumber = 13;
   }
 }
 
@@ -1330,6 +1362,11 @@ void AClinicalProcedureDirector::SpawnTargetForCurrentStep() {
     break;
   case 11:
   case 12:
+    if (AVeinPalpationStation *VStation = GetOrSpawnVeinPalpationStation()) {
+      VStation->ActivateStep(GetProcedureComponent());
+      OnStepChanged.Broadcast(11, TEXT("ETAPAS 11 & 12 [MUITO CRÍTICA]"));
+      return;
+    }
     Title = TEXT("ETAPAS 11 & 12 [MUITO CRÍTICA]");
     Instruction =
         TEXT("Toque na bolha: Palpar e selecionar a Veia Mediana Cubital");

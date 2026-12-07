@@ -245,6 +245,11 @@ public:
   UFUNCTION(BlueprintPure, Category = "Procedure|Veins")
   bool GetCubitalFossaLocation(FVector &OutFossaLocation) const;
 
+  /** Retorna posição 3D exata e normal da pele sobre cada veia da fossa cubital */
+  UFUNCTION(BlueprintPure, Category = "Procedure|Veins")
+  bool GetVeinWorldPoint(EVeinType Vein, FVector &OutPoint,
+                         FVector &OutSurfaceNormal) const;
+
   /** Aplica e aperta o torniquete no braço */
   UFUNCTION(BlueprintCallable, Category = "Procedure|Tourniquet")
   void ApplyTourniquet(bool bTighten = true);

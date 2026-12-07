@@ -14,6 +14,7 @@
 #include "PatientLookAtComponent.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
 #include "TextureResource.h"
 
 UPatientProcedureComponent::UPatientProcedureComponent() {
@@ -653,6 +654,62 @@ bool UPatientProcedureComponent::GetCubitalFossaLocation(
   return true;
 }
 
+bool UPatientProcedureComponent::GetVeinWorldPoint(
+    EVeinType Vein, FVector &OutPoint, FVector &OutSurfaceNormal) const {
+  USkeletalMeshComponent *Body = BodyMesh.Get();
+  if (!Body || !Body->DoesSocketExist(TEXT("lowerarm_r")) ||
+      !Body->DoesSocketExist(TEXT("hand_r"))) {
+    return false;
+  }
+
+  MeasureArmCrossSectionIfNeeded();
+
+  const FVector LowerLoc = Body->GetSocketLocation(TEXT("lowerarm_r"));
+  const FVector HandLoc = Body->GetSocketLocation(TEXT("hand_r"));
+  const FVector ForearmAxis = (HandLoc - LowerLoc).GetSafeNormal();
+
+  FVector FossaUp =
+      FVector::UpVector -
+      ForearmAxis * FVector::DotProduct(FVector::UpVector, ForearmAxis);
+  if (FossaUp.SizeSquared() < KINDA_SMALL_NUMBER) {
+    FossaUp = FVector::UpVector;
+  }
+  FossaUp.Normalize();
+  const FVector LateralAxis =
+      FVector::CrossProduct(FossaUp, ForearmAxis).GetSafeNormal();
+
+  // Pontos ao longo da curva exata de cada veia em BuildForearmVeinUVPaths
+  constexpr float BaseShiftRad = -0.66f;
+  float AlongCm = 3.1f;
+  float LatCm = 0.0f;
+  if (Vein == EVeinType::Cefalica) {
+    // T = 0.62 ao longo da Cefálica
+    constexpr float T = 0.62f;
+    AlongCm = FMath::Lerp(0.6f, 5.8f, T);
+    LatCm = 0.95f + 0.22f * FMath::Sin(T * PI) - 0.10f * T;
+  } else if (Vein == EVeinType::Basilica) {
+    // T = 0.35 ao longo da Basílica
+    constexpr float T = 0.35f;
+    AlongCm = FMath::Lerp(0.7f, 5.6f, T);
+    LatCm = -0.95f - 0.20f * FMath::Sin(T * PI) + 0.10f * T;
+  } else {
+    // T = 0.50 no centro da Mediana Cubital
+    constexpr float T = 0.50f;
+    AlongCm = FMath::Lerp(1.8f, 3.9f, T) + 0.25f * FMath::Sin(T * PI);
+    LatCm = FMath::Lerp(0.98f, -0.96f, T);
+  }
+
+  const float SurfAngle = BaseShiftRad + (LatCm / 5.0f);
+  OutSurfaceNormal =
+      (FossaUp * FMath::Cos(SurfAngle) + LateralAxis * FMath::Sin(SurfAngle))
+          .GetSafeNormal();
+  const float TaperFrac = FMath::Clamp(AlongCm / 6.0f, 0.0f, 1.0f);
+  const float SkinR =
+      FMath::Lerp(CachedFossaElbowRadius, CachedFossaForearmRadius, TaperFrac);
+  OutPoint = LowerLoc + ForearmAxis * AlongCm + OutSurfaceNormal * SkinR;
+  return true;
+}
+
 void UPatientProcedureComponent::UpdateTourniquetVisual(float DeltaTime) {
   const bool bActiveBand =
       (TourniquetState == ETourniquetState::Tightened ||
@@ -975,46 +1032,13 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
 
   USkeletalMeshComponent *Body = BodyMesh.Get();
   USkeletalMesh *SkelAsset = Body ? Body->GetSkeletalMeshAsset() : nullptr;
-  if (!SkelAsset || !SkelAsset->GetResourceForRendering()) {
+  if (!SkelAsset || !SkelAsset->GetResourceForRendering() ||
+      !Body->DoesSocketExist(TEXT("lowerarm_r")) ||
+      !Body->DoesSocketExist(TEXT("hand_r"))) {
     return;
   }
   const FSkeletalMeshRenderData *SRD = SkelAsset->GetResourceForRendering();
   if (SRD->LODRenderData.Num() == 0) {
-    return;
-  }
-
-  const FReferenceSkeleton &RefSkel = SkelAsset->GetRefSkeleton();
-  const int32 LowIdx = RefSkel.FindBoneIndex(TEXT("lowerarm_r"));
-  const int32 HandIdx = RefSkel.FindBoneIndex(TEXT("hand_r"));
-  if (LowIdx == INDEX_NONE || HandIdx == INDEX_NONE) {
-    return;
-  }
-
-  TArray<FTransform> CompSpace;
-  FAnimationRuntime::FillUpComponentSpaceTransforms(
-      RefSkel, RefSkel.GetRefBonePose(), CompSpace);
-  const FTransform &LowerBoneCS = CompSpace[LowIdx];
-  const FVector HandLocal =
-      LowerBoneCS.InverseTransformPosition(CompSpace[HandIdx].GetLocation());
-  const float ForearmLen = HandLocal.Size();
-  if (ForearmLen < 12.0f) {
-    return;
-  }
-  const FVector LocalForearmAxis = HandLocal.GetSafeNormal();
-
-  // Converte a direcao anterior da fossa cubital viva para o espaco local do
-  // osso lowerarm_r
-  const FTransform LiveLowerXform =
-      Body->GetSocketTransform(TEXT("lowerarm_r"));
-  FVector LocalUp = LiveLowerXform.InverseTransformVectorNoScale(WorldFossaUp);
-  LocalUp = (LocalUp -
-             LocalForearmAxis * FVector::DotProduct(LocalUp, LocalForearmAxis))
-                .GetSafeNormal();
-  FVector LocalLat = LiveLowerXform.InverseTransformVectorNoScale(WorldLateral);
-  LocalLat = (LocalLat - LocalForearmAxis *
-                             FVector::DotProduct(LocalLat, LocalForearmAxis))
-                 .GetSafeNormal();
-  if (LocalUp.IsNearlyZero() || LocalLat.IsNearlyZero()) {
     return;
   }
 
@@ -1023,6 +1047,49 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
       LOD.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
   TArray<uint32> Indices;
   LOD.MultiSizeIndexContainer.GetIndexBuffer(Indices);
+
+  // Avalia os vértices deformados NA POSE ATIVA DE COLETA (inclui lowerarm_twist_01_r / 02_r),
+  // garantindo alinhamento exato com GetVeinWorldPoint (os 3 discos na pele)!
+  TArray<FVector3f> SkinnedVertsCS;
+  if (FSkinWeightVertexBuffer *SkinWeights = Body->GetSkinWeightBuffer(0)) {
+    if (Body->GetComponentSpaceTransforms().Num() > 0) {
+      TArray<FMatrix44f> CachedRefToLocals;
+      Body->CacheRefToLocalMatrices(CachedRefToLocals);
+      if (CachedRefToLocals.Num() > 0) {
+        USkinnedMeshComponent::ComputeSkinnedPositions(
+            Body, SkinnedVertsCS, CachedRefToLocals, LOD, *SkinWeights);
+      }
+    }
+  }
+  const bool bUseSkinned = ((uint32)SkinnedVertsCS.Num() == NumVerts);
+
+  const FTransform BodyXform = Body->GetComponentTransform();
+  const FVector LowerCS = BodyXform.InverseTransformPosition(
+      Body->GetSocketLocation(TEXT("lowerarm_r")));
+  const FVector HandCS = BodyXform.InverseTransformPosition(
+      Body->GetSocketLocation(TEXT("hand_r")));
+  const FVector ForearmDeltaCS = HandCS - LowerCS;
+  if (ForearmDeltaCS.SizeSquared() < 100.0f) {
+    return;
+  }
+  const FVector CSForearmAxis = ForearmDeltaCS.GetSafeNormal();
+  FVector CSUp = BodyXform.InverseTransformVectorNoScale(WorldFossaUp);
+  CSUp = (CSUp - CSForearmAxis * FVector::DotProduct(CSUp, CSForearmAxis))
+             .GetSafeNormal();
+  FVector CSLat = BodyXform.InverseTransformVectorNoScale(WorldLateral);
+  CSLat = (CSLat - CSForearmAxis * FVector::DotProduct(CSLat, CSForearmAxis))
+              .GetSafeNormal();
+  if (CSUp.IsNearlyZero() || CSLat.IsNearlyZero()) {
+    return;
+  }
+
+  auto GetVertCS = [&](uint32 VertIdx) -> FVector {
+    if (bUseSkinned) {
+      return FVector(SkinnedVertsCS[VertIdx]);
+    }
+    return FVector(
+        LOD.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(VertIdx));
+  };
 
   struct FFossaTri {
     FVector P0, P1, P2;
@@ -1038,22 +1105,19 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
     if (I0 >= NumVerts || I1 >= NumVerts || I2 >= NumVerts) {
       continue;
     }
-    const FVector P0 = LowerBoneCS.InverseTransformPosition(FVector(
-        LOD.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(I0)));
-    const float Along0 = FVector::DotProduct(P0, LocalForearmAxis);
+    const FVector P0 = GetVertCS(I0) - LowerCS;
+    const float Along0 = FVector::DotProduct(P0, CSForearmAxis);
     if (Along0 < -2.2f || Along0 > 8.2f) {
       continue;
     }
-    const FVector Rad0 = P0 - LocalForearmAxis * Along0;
+    const FVector Rad0 = P0 - CSForearmAxis * Along0;
     if (Rad0.SizeSquared() > 8.5f * 8.5f ||
-        FVector::DotProduct(Rad0, LocalUp) < -1.0f) {
+        FVector::DotProduct(Rad0, CSUp) < -1.0f) {
       continue;
     }
 
-    const FVector P1 = LowerBoneCS.InverseTransformPosition(FVector(
-        LOD.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(I1)));
-    const FVector P2 = LowerBoneCS.InverseTransformPosition(FVector(
-        LOD.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(I2)));
+    const FVector P1 = GetVertCS(I1) - LowerCS;
+    const FVector P2 = GetVertCS(I2) - LowerCS;
 
     const FVector2f rawUV0 =
         LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(I0, 0);
@@ -1105,7 +1169,7 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
 
   constexpr int32 NumSamples = 26;
   ForearmVeinUVPaths.SetNum(3);
-  // Desloca ~38 graus para -LocalLat (centro-direito anterior da fossa cubital)
+  // Mesmo BaseShiftRad = -0.66f de GetVeinWorldPoint (logo abaixo dos 3 discos!)
   constexpr float BaseShiftRad = -0.66f;
   for (int32 v = 0; v < 3; ++v) {
     for (int32 s = 0; s < NumSamples; ++s) {
@@ -1127,9 +1191,9 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
       }
       const float SurfAngle = BaseShiftRad + (LatCm / 5.0f);
       const FVector RadialDir =
-          (LocalUp * FMath::Cos(SurfAngle) + LocalLat * FMath::Sin(SurfAngle))
+          (CSUp * FMath::Cos(SurfAngle) + CSLat * FMath::Sin(SurfAngle))
               .GetSafeNormal();
-      const FVector QueryPt = LocalForearmAxis * AlongCm + RadialDir * 5.2f;
+      const FVector QueryPt = CSForearmAxis * AlongCm + RadialDir * 5.2f;
       FVector2D UV;
       if (ProjectPointToUV(QueryPt, UV)) {
         ForearmVeinUVPaths[v].Add(UV);
@@ -1138,9 +1202,9 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
   }
 
   UE_LOG(LogTemp, Warning,
-         TEXT("PatientProcedure: Mapeamento UV da fossa cubital gerado "
-              "(Tris=%d, Cef=%d, Bas=%d, Med=%d)."),
-         FossaTris.Num(), ForearmVeinUVPaths[0].Num(),
+         TEXT("PatientProcedure: Mapeamento UV skinned da fossa cubital gerado "
+              "(Skinned=%d, Tris=%d, Cef=%d, Bas=%d, Med=%d)."),
+         bUseSkinned ? 1 : 0, FossaTris.Num(), ForearmVeinUVPaths[0].Num(),
          ForearmVeinUVPaths[1].Num(), ForearmVeinUVPaths[2].Num());
 }
 
@@ -1221,18 +1285,18 @@ void UPatientProcedureComponent::RedrawSkinVeins(float TurgorAlpha) {
             };
 
             // Halo subcutaneo bem sutil (compensa o empilhamento dos sub-passos)
-            Stamp(Center, 11.0f * VesselThickMul,
-                  FLinearColor(0.042f, 0.056f, 0.062f, 0.052f * Alpha));
+            Stamp(Center, 12.0f * VesselThickMul,
+                  FLinearColor(0.038f, 0.056f, 0.062f, 0.080f * Alpha));
 
             // Micro-sombra lateral + brilho sutil de pele para sugerir relevo delicado
-            Stamp(Center + Norm2D * 1.8f, 5.0f * VesselThickMul,
-                  FLinearColor(0.018f, 0.018f, 0.022f, 0.032f * Alpha));
-            Stamp(Center - Norm2D * 1.6f, 4.5f * VesselThickMul,
-                  FLinearColor(0.120f, 0.066f, 0.040f, 0.038f * Alpha));
+            Stamp(Center + Norm2D * 2.0f, 5.5f * VesselThickMul,
+                  FLinearColor(0.016f, 0.018f, 0.022f, 0.045f * Alpha));
+            Stamp(Center - Norm2D * 1.8f, 5.0f * VesselThickMul,
+                  FLinearColor(0.120f, 0.066f, 0.040f, 0.055f * Alpha));
 
-            // Tronco venoso principal discreto (aparencia natural na pele parda)
-            Stamp(Center, 5.6f * VesselThickMul,
-                  FLinearColor(0.035f, 0.048f, 0.060f, 0.088f * Alpha));
+            // Tronco venoso principal discreto e nitido na pele parda
+            Stamp(Center, 6.4f * VesselThickMul,
+                  FLinearColor(0.030f, 0.046f, 0.060f, 0.135f * Alpha));
           }
         }
       }
