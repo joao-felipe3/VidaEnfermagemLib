@@ -19,6 +19,46 @@
 #include "TextureResource.h"
 #include "VidaCrashTrail.h"
 
+namespace {
+// Retorna o primeiro LOD residente do corpo cujos buffers podem ser lidos na
+// CPU, ou INDEX_NONE. No Quest o LOD0 do MetaHuman nao fica carregado (0
+// vertices e IndexBuffer nulo); como os check() da engine somem no Shipping,
+// ler LODRenderData[0] as cegas derrubava o app ao apertar o garrote.
+int32 FindCpuReadableBodyLOD(const FSkeletalMeshRenderData *SRD,
+                             bool bNeedIndicesAndUVs) {
+  if (!SRD || SRD->LODRenderData.Num() == 0) {
+    return INDEX_NONE;
+  }
+  const int32 FirstLOD = FMath::Clamp<int32>(SRD->CurrentFirstLODIdx, 0,
+                                             SRD->LODRenderData.Num() - 1);
+  for (int32 LODIdx = FirstLOD; LODIdx < SRD->LODRenderData.Num(); ++LODIdx) {
+    const FSkeletalMeshLODRenderData &LOD = SRD->LODRenderData[LODIdx];
+    const FPositionVertexBuffer &Positions =
+        LOD.StaticVertexBuffers.PositionVertexBuffer;
+    if (Positions.GetNumVertices() == 0 || !Positions.GetAllowCPUAccess() ||
+        !Positions.GetVertexData()) {
+      continue;
+    }
+    if (bNeedIndicesAndUVs) {
+      const FStaticMeshVertexBuffer &UVs =
+          LOD.StaticVertexBuffers.StaticMeshVertexBuffer;
+      if (UVs.GetNumVertices() != Positions.GetNumVertices() ||
+          UVs.GetNumTexCoords() == 0 || !UVs.GetAllowCPUAccess() ||
+          !UVs.GetTexCoordData()) {
+        continue;
+      }
+      const FRawStaticIndexBuffer16or32Interface *IndexBuffer =
+          LOD.MultiSizeIndexContainer.GetIndexBuffer();
+      if (!IndexBuffer || IndexBuffer->Num() < 3) {
+        continue;
+      }
+    }
+    return LODIdx;
+  }
+  return INDEX_NONE;
+}
+} // namespace
+
 UPatientProcedureComponent::UPatientProcedureComponent() {
   PrimaryComponentTick.bCanEverTick = true;
   PrimaryComponentTick.TickInterval = 0.033f; // ~30 Hz para eficiência
@@ -476,6 +516,16 @@ void UPatientProcedureComponent::MeasureArmCrossSectionIfNeeded() const {
   if (!SRD || SRD->LODRenderData.Num() == 0) {
     return;
   }
+  const int32 MeasureLODIdx =
+      FindCpuReadableBodyLOD(SRD, /*bNeedIndicesAndUVs=*/false);
+  if (MeasureLODIdx == INDEX_NONE) {
+    // Sem dados de vertice na CPU: mantem os raios padrao.
+    bMeasuredArmCrossSection = true;
+    UE_LOG(LogTemp, Warning,
+           TEXT("PatientProcedure: nenhum LOD do corpo legivel na CPU; "
+                "usando raios padrao do braco."));
+    return;
+  }
 
   TArray<FTransform> CompSpace;
   FAnimationRuntime::FillUpComponentSpaceTransforms(
@@ -504,7 +554,7 @@ void UPatientProcedureComponent::MeasureArmCrossSectionIfNeeded() const {
   const FVector OrthoV =
       FVector::CrossProduct(LocalArmAxis, OrthoU).GetSafeNormal();
 
-  const FSkeletalMeshLODRenderData &LOD = SRD->LODRenderData[0];
+  const FSkeletalMeshLODRenderData &LOD = SRD->LODRenderData[MeasureLODIdx];
   const uint32 NumVerts =
       LOD.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 
@@ -1042,15 +1092,22 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
     return;
   }
   const FSkeletalMeshRenderData *SRD = SkelAsset->GetResourceForRendering();
-  if (SRD->LODRenderData.Num() == 0) {
+  const int32 LODIdx = FindCpuReadableBodyLOD(SRD, /*bNeedIndicesAndUVs=*/true);
+  if (LODIdx == INDEX_NONE) {
+    // Sem malha legivel na CPU (ex.: LOD0 removido no Quest): segue o
+    // procedimento sem pintar as veias, em vez de derrubar o app.
+    VidaCrashTrail::Mark(TEXT("veias: nenhum LOD legivel na CPU, sem pintura"));
+    UE_LOG(LogTemp, Warning,
+           TEXT("PatientProcedure: nenhum LOD do corpo com indices/UVs na CPU; "
+                "veias nao serao pintadas na pele."));
     return;
   }
 
-  const FSkeletalMeshLODRenderData &LOD = SRD->LODRenderData[0];
+  const FSkeletalMeshLODRenderData &LOD = SRD->LODRenderData[LODIdx];
   const uint32 NumVerts =
       LOD.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
-  VidaCrashTrail::Mark(
-      FString::Printf(TEXT("veias: ler braco (%u vertices)"), NumVerts));
+  VidaCrashTrail::Mark(FString::Printf(
+      TEXT("veias: ler braco (LOD %d, %u vertices)"), LODIdx, NumVerts));
   TArray<uint32> Indices;
   LOD.MultiSizeIndexContainer.GetIndexBuffer(Indices);
   VidaCrashTrail::Mark(
@@ -1058,9 +1115,17 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
 
   // Avalia os vértices deformados NA POSE ATIVA DE COLETA (inclui lowerarm_twist_01_r / 02_r),
   // garantindo alinhamento exato com GetVeinWorldPoint (os 3 discos na pele)!
+  // So quando os pesos de skin tambem estao na CPU; senao usa a pose de bind.
   TArray<FVector3f> SkinnedVertsCS;
-  if (FSkinWeightVertexBuffer *SkinWeights = Body->GetSkinWeightBuffer(0)) {
-    if (Body->GetComponentSpaceTransforms().Num() > 0) {
+  FSkinWeightVertexBuffer *SkinWeights = Body->GetSkinWeightBuffer(LODIdx);
+  if (SkinWeights && SkinWeights->GetNeedsCPUAccess() &&
+      SkinWeights->GetNumVertices() == NumVerts) {
+    // CacheRefToLocalMatrices le as transformacoes do componente base (leader
+    // pose) e so tem check() para o tamanho: valida aqui para o Shipping.
+    const USkinnedMeshComponent *BaseComp = Body->GetBaseComponent();
+    if (BaseComp &&
+        BaseComp->GetComponentSpaceTransforms().Num() >=
+            SkelAsset->GetRefBasesInvMatrix().Num()) {
       TArray<FMatrix44f> CachedRefToLocals;
       Body->CacheRefToLocalMatrices(CachedRefToLocals);
       if (CachedRefToLocals.Num() > 0) {
@@ -1212,8 +1277,8 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
 
   UE_LOG(LogTemp, Warning,
          TEXT("PatientProcedure: Mapeamento UV skinned da fossa cubital gerado "
-              "(Skinned=%d, Tris=%d, Cef=%d, Bas=%d, Med=%d)."),
-         bUseSkinned ? 1 : 0, FossaTris.Num(), ForearmVeinUVPaths[0].Num(),
+              "(LOD=%d, Skinned=%d, Tris=%d, Cef=%d, Bas=%d, Med=%d)."),
+         LODIdx, bUseSkinned ? 1 : 0, FossaTris.Num(), ForearmVeinUVPaths[0].Num(),
          ForearmVeinUVPaths[1].Num(), ForearmVeinUVPaths[2].Num());
 }
 
