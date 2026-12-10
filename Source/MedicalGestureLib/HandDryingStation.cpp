@@ -1,6 +1,7 @@
 #include "HandDryingStation.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -18,6 +19,18 @@
 
 namespace {
 enum class EDetectedHandSide : uint8 { None, Left, Right };
+
+// O som do papel é um vento gravado em loop: sem o fade-out ele nunca para, e
+// cada novo disparo empilha mais uma cópia tocando para sempre.
+void PlayPaperRustle(const UObject *WorldContext, USoundBase *Sound,
+                     const FVector &Location, float Volume, float Pitch) {
+  constexpr float RustleSeconds = 0.4f;
+  if (UAudioComponent *Rustle = UGameplayStatics::SpawnSoundAtLocation(
+          WorldContext, Sound, Location, FRotator::ZeroRotator, Volume,
+          Pitch)) {
+    Rustle->FadeOut(RustleSeconds, 0.0f);
+  }
+}
 
 EDetectedHandSide CheckSingleHandComp(const USceneComponent *Target) {
   if (!Target) {
@@ -645,8 +658,8 @@ void AHandDryingStation::Tick(float DeltaTime) {
     }
 
     if (PaperRustleSound) {
-      UGameplayStatics::PlaySoundAtLocation(
-          this, PaperRustleSound, DispenserSlotLocation, 0.18f, 1.65f);
+      PlayPaperRustle(this, PaperRustleSound, DispenserSlotLocation, 0.18f,
+                      1.65f);
       RustleCooldown = 0.65f;
     }
 
@@ -675,9 +688,8 @@ void AHandDryingStation::Tick(float DeltaTime) {
 
   if (bPaperPulledFromDispenser && (bLeftTouching || bRightTouching) &&
       RustleCooldown <= 0.0f && PaperRustleSound) {
-    UGameplayStatics::PlaySoundAtLocation(
-        this, PaperRustleSound, HandTowelRoot->GetComponentLocation(), 0.12f,
-        1.85f);
+    PlayPaperRustle(this, PaperRustleSound,
+                    HandTowelRoot->GetComponentLocation(), 0.12f, 1.85f);
     RustleCooldown = 0.75f;
   }
 
