@@ -20,12 +20,14 @@ public class MedicalGestureLib : ModuleRules
 			"Voice"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "UMG" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "UMG", "RenderCore" });
 
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			// Permissao de microfone (RECORD_AUDIO) no Quest
 			PrivateDependencyModuleNames.Add("AndroidPermission");
+			// VidaCrashTrail consulta o motivo do ultimo fechamento via JNI
+			PrivateDependencyModuleNames.Add("ApplicationCore");
 		}
 
 		// Uncomment if you are using Slate UI

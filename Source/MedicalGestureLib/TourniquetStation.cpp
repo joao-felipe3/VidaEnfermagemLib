@@ -15,6 +15,7 @@
 #include "Materials/MaterialInterface.h"
 #include "PatientProcedureComponent.h"
 #include "Sound/SoundBase.h"
+#include "VidaCrashTrail.h"
 
 namespace {
 enum class ETourniquetHandSide : uint8 { None, Left, Right };
@@ -456,12 +457,15 @@ void ATourniquetStation::FinishTightenStep(bool bUpwardTips) {
              "para nao contaminar o campo da fossa cubital."));
   }
 
+  VidaCrashTrail::Mark(TEXT("APERTO: inicio"));
   Proc->SetTourniquetVisualPreview(1.0f, bUpwardTips);
   Proc->ApplyTourniquet(true);
   CurrentPhase = ETourniquetStepPhase::TightenedMonitor;
   bIsPullingLock = false;
 
+  VidaCrashTrail::Mark(TEXT("APERTO: som"));
   PlayShortSnapSound(GetActorLocation(), 0.28f, 1.0f);
+  VidaCrashTrail::Mark(TEXT("APERTO: texto e aviso ao roteiro"));
 
   if (PromptText) {
     PromptText->SetTextRenderColor(
@@ -483,6 +487,7 @@ void ATourniquetStation::FinishTightenStep(bool bUpwardTips) {
     bApplyStepNotified = true;
     OnTourniquetAppliedCompleted.Broadcast();
   }
+  VidaCrashTrail::Mark(TEXT("APERTO: passo concluido"));
 }
 
 void ATourniquetStation::ForceAdvanceDebug() {
@@ -659,6 +664,13 @@ void ATourniquetStation::UpdatePullArrow(const FVector &BuckleSpot,
 
 void ATourniquetStation::Tick(float DeltaTime) {
   Super::Tick(DeltaTime);
+
+  static ETourniquetStepPhase TracedPhase = ETourniquetStepPhase::Idle;
+  if (TracedPhase != CurrentPhase) {
+    TracedPhase = CurrentPhase;
+    VidaCrashTrail::Mark(FString::Printf(TEXT("garrote fase %d"),
+                                         static_cast<int32>(CurrentPhase)));
+  }
 
   AnimTime += DeltaTime;
   if (GraceTimer > 0.0f) {

@@ -15,7 +15,9 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
+#include "RenderingThread.h"
 #include "TextureResource.h"
+#include "VidaCrashTrail.h"
 
 UPatientProcedureComponent::UPatientProcedureComponent() {
   PrimaryComponentTick.bCanEverTick = true;
@@ -964,6 +966,7 @@ void UPatientProcedureComponent::EnsureVeinSkinResources() {
   }
 
   if (!SkinVeinRenderTarget && BaseSkinColorTexture && GetWorld()) {
+    VidaCrashTrail::Mark(TEXT("veias: criando textura da pele"));
     const bool bSrcSRGB = BaseSkinColorTexture->SRGB;
     const int32 RTSize = 2048;
     SkinVeinRenderTarget = NewObject<UCanvasRenderTarget2D>(
@@ -987,6 +990,7 @@ void UPatientProcedureComponent::EnsureVeinSkinResources() {
   }
 
   if (!VeinBrushTexture) {
+    VidaCrashTrail::Mark(TEXT("veias: criando pincel"));
     constexpr int32 BrushDim = 64;
     VeinBrushTexture =
         UTexture2D::CreateTransient(BrushDim, BrushDim, PF_B8G8R8A8);
@@ -1045,8 +1049,12 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
   const FSkeletalMeshLODRenderData &LOD = SRD->LODRenderData[0];
   const uint32 NumVerts =
       LOD.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
+  VidaCrashTrail::Mark(
+      FString::Printf(TEXT("veias: ler braco (%u vertices)"), NumVerts));
   TArray<uint32> Indices;
   LOD.MultiSizeIndexContainer.GetIndexBuffer(Indices);
+  VidaCrashTrail::Mark(
+      FString::Printf(TEXT("veias: calcular pele (%d indices)"), Indices.Num()));
 
   // Avalia os vértices deformados NA POSE ATIVA DE COLETA (inclui lowerarm_twist_01_r / 02_r),
   // garantindo alinhamento exato com GetVeinWorldPoint (os 3 discos na pele)!
@@ -1062,6 +1070,7 @@ void UPatientProcedureComponent::BuildForearmVeinUVPaths(
     }
   }
   const bool bUseSkinned = ((uint32)SkinnedVertsCS.Num() == NumVerts);
+  VidaCrashTrail::Mark(TEXT("veias: mapear trajetos"));
 
   const FTransform BodyXform = Body->GetComponentTransform();
   const FVector LowerCS = BodyXform.InverseTransformPosition(
@@ -1229,6 +1238,12 @@ void UPatientProcedureComponent::RedrawSkinVeins(float TurgorAlpha) {
     return;
   }
 
+  VidaCrashTrail::Mark(
+      FString::Printf(TEXT("veias: desenhar %.2f"), TurgorAlpha));
+  // Nos primeiros desenhos, espera a renderização antes do próximo registro
+  static int32 TracedDraws = 0;
+  const bool bWaitRender = TracedDraws++ < 3;
+
   UCanvas *Canvas = nullptr;
   FVector2D CanvasSize = FVector2D::ZeroVector;
   FDrawToRenderTargetContext Context;
@@ -1304,7 +1319,16 @@ void UPatientProcedureComponent::RedrawSkinVeins(float TurgorAlpha) {
   }
 
   UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
+  if (bWaitRender) {
+    VidaCrashTrail::Mark(TEXT("veias: enviar desenho"));
+    FlushRenderingCommands();
+    VidaCrashTrail::Mark(TEXT("veias: aplicar na pele"));
+  }
   AssignSkinTexture(SkinVeinRenderTarget);
+  if (bWaitRender) {
+    FlushRenderingCommands();
+    VidaCrashTrail::Mark(TEXT("veias: desenho ok"));
+  }
   LastRenderedVeinTurgor = TurgorAlpha;
 }
 
@@ -1323,6 +1347,11 @@ void UPatientProcedureComponent::UpdateVeinTurgorVisuals() {
                            CurrentVeinTurgor > 0.42f) &&
                           Body->DoesSocketExist(TEXT("lowerarm_r")) &&
                           Body->DoesSocketExist(TEXT("hand_r"));
+
+  // Diagnóstico: depois de um fechamento, o resto do roteiro segue sem as veias
+  if (bShowVeins && VidaCrashTrail::IsVeinPaintDisabled()) {
+    return;
+  }
 
   if (!bShowVeins) {
     if (LastRenderedVeinTurgor > 0.0f) {
@@ -1374,7 +1403,13 @@ void UPatientProcedureComponent::ApplyTourniquet(bool bTighten) {
   bWarnedTourniquetOvertime = false;
   TourniquetLookTimer = 1.9f;
 
+  if (bTighten) {
+    VidaCrashTrail::Mark(TEXT("APERTO: visual do garrote"));
+  }
   UpdateTourniquetVisual(0.0f);
+  if (bTighten) {
+    VidaCrashTrail::Mark(TEXT("APERTO: eventos do garrote"));
+  }
   OnTourniquetChanged.Broadcast(TourniquetState, TourniquetTightDuration);
 
   UE_LOG(LogTemp, Warning,

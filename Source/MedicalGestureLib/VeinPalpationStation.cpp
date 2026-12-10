@@ -13,6 +13,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Sound/SoundBase.h"
+#include "VidaCrashTrail.h"
 
 namespace {
 constexpr EVeinType OrderedVeins[3] = {
@@ -169,6 +170,7 @@ void AVeinPalpationStation::PlaySoftFeedback(const FVector &WorldLoc,
 }
 
 void AVeinPalpationStation::ActivateStep(UPatientProcedureComponent *InProcComp) {
+  VidaCrashTrail::Mark(TEXT("palpacao: iniciar"));
   EnsureVeinMarkers();
   ProcCompPtr = InProcComp;
   CurrentPhase = EVeinPalpationPhase::PalpateVeins;
@@ -195,6 +197,7 @@ void AVeinPalpationStation::ActivateStep(UPatientProcedureComponent *InProcComp)
   }
 
   UpdateMarkersVisual(0.0f);
+  VidaCrashTrail::Mark(TEXT("palpacao: ativa"));
   UE_LOG(LogTemp, Warning,
          TEXT("VeinPalpationStation: Etapas 11 & 12 iniciadas - palpe as veias "
               "na fossa cubital."));
