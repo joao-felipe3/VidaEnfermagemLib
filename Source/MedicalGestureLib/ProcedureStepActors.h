@@ -332,6 +332,9 @@ public:
   UFUNCTION()
   void HandleStoryTellerEnded();
 
+  /** Chamado pela avaliação de voz quando a última pergunta é aprovada */
+  void NotifyVoiceDialogueCompleted();
+
   /** Callbacks vinculados ao UPatientVoiceComponent para rastrear histórico
    * real de falas */
   UFUNCTION()
@@ -438,6 +441,7 @@ private:
   float HygieneClearStableTime = 0.0f;
 
   float PostSpeechSettleTimer = 0.0f;
+  float DialogueEndWaitTime = 0.0f;
   float DialogueCheckTimer = 0.0f;
   float TransitionTimer = 0.0f;
   bool bWaitingForNextStep = false;

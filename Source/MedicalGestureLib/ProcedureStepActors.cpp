@@ -761,6 +761,17 @@ void AClinicalProcedureDirector::HandleStoryTellerEnded() {
               "Etapa 8..."));
 }
 
+void AClinicalProcedureDirector::NotifyVoiceDialogueCompleted() {
+  if (bProcedureStarted || bDialogueStoryFinished) {
+    return;
+  }
+  bDialogueStoryFinished = true;
+  PostSpeechSettleTimer = 0.0f;
+  UE_LOG(LogTemp, Warning,
+         TEXT("ClinicalProcedureDirector: Dialogo por voz concluido! Aguardando "
+              "fim da voz..."));
+}
+
 void AClinicalProcedureDirector::HandlePatientSpeechStarted(
     FName LineId, const FText &LineText) {
   const FString LineStr = LineId.ToString();
@@ -1210,16 +1221,16 @@ void AClinicalProcedureDirector::CheckDialogueEndCondition(float DeltaTime) {
   // Se já sabemos que o diálogo encerrou, apenas aguarda o paciente terminar o
   // áudio atual + 0.6s
   if (bDialogueStoryFinished) {
-    if (!bIsSpeakingNow) {
-      PostSpeechSettleTimer += DeltaTime;
-      if (PostSpeechSettleTimer >= 0.6f) {
-        UE_LOG(LogTemp, Warning,
-               TEXT("ClinicalProcedureDirector: Todas as falas do paciente "
-                    "terminaram! Gerando bolha da Etapa 8..."));
-        StartProcedure();
-      }
-    } else {
-      PostSpeechSettleTimer = 0.0f;
+    PostSpeechSettleTimer =
+        bIsSpeakingNow ? 0.0f : PostSpeechSettleTimer + DeltaTime;
+    DialogueEndWaitTime += DeltaTime;
+    // Teto de espera: um áudio que nunca reporta o fim não pode prender o roteiro
+    if (PostSpeechSettleTimer >= 0.6f || DialogueEndWaitTime >= 15.0f) {
+      UE_LOG(LogTemp, Warning,
+             TEXT("ClinicalProcedureDirector: Gerando bolha da Etapa 8 "
+                  "(espera de %.1fs)..."),
+             DialogueEndWaitTime);
+      StartProcedure();
     }
     return;
   }

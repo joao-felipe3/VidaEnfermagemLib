@@ -7,6 +7,7 @@
 #include "Components/WidgetComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
@@ -16,6 +17,7 @@
 #include "Misc/Base64.h"
 #include "PatientLookAtComponent.h"
 #include "PatientVoiceComponent.h"
+#include "ProcedureStepActors.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Class.h"
@@ -278,6 +280,12 @@ void UPatientVoiceEvaluationComponent::TickComponent(
     float DeltaTime, ELevelTick TickType,
     FActorComponentTickFunction *ThisTickFunction) {
   Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+  QuizSyncTimer -= DeltaTime;
+  if (QuizSyncTimer <= 0.0f) {
+    QuizSyncTimer = 0.25f;
+    SyncQuestionFromQuizWidget();
+  }
 
   // 1. Polling de entrada para Push-to-Talk e Toggle Contínuo (V, Espaço ou
   // Gatilhos/Grips do Meta Quest)
@@ -1089,6 +1097,48 @@ UPatientVoiceEvaluationComponent::GetCurrentQuestion() const {
   return Fallback;
 }
 
+void UPatientVoiceEvaluationComponent::SyncQuestionFromQuizWidget() {
+  UWorld *World = GetWorld();
+  // Com uma fala gravando ou em avaliação, a pergunta não pode mudar
+  if (!World || bDialogueCompleted || bIsRecording || bIsEvaluating) {
+    return;
+  }
+
+  int32 QuizIndex = INDEX_NONE;
+  for (TActorIterator<AActor> It(World); It; ++It) {
+    if (It->IsHidden() || !It->GetClass()->GetName().Contains(
+                              TEXT("BP_Dialogue_Widget_Manager"))) {
+      continue;
+    }
+    TInlineComponentArray<UWidgetComponent *> WidgetComps(*It);
+    for (const UWidgetComponent *WC : WidgetComps) {
+      UUserWidget *Widget =
+          (WC && WC->IsVisible()) ? WC->GetUserWidgetObject() : nullptr;
+      if (!Widget) {
+        continue;
+      }
+      if (const FIntProperty *IndexProp =
+              CastField<FIntProperty>(Widget->GetClass()->FindPropertyByName(
+                  TEXT("CurrentQuestionIndex")))) {
+        QuizIndex = FMath::Max(
+            QuizIndex, IndexProp->GetPropertyValue_InContainer(Widget));
+      }
+    }
+  }
+
+  // Só avança: o quiz nunca volta uma pergunta
+  if (QuizIndex > CurrentQuestionIndex &&
+      ScenarioQuestions.IsValidIndex(QuizIndex)) {
+    CurrentQuestionIndex = QuizIndex;
+    const FVoiceEvaluationQuestion Q = GetCurrentQuestion();
+    UE_LOG(LogTemp, Warning,
+           TEXT("VoiceEvaluation: Pergunta respondida pelo quiz; voz segue em "
+                "'%s'."),
+           *Q.Id);
+    OnQuestionChanged.Broadcast(Q.Id, Q.Hint);
+  }
+}
+
 bool UPatientVoiceEvaluationComponent::AdvanceToNextQuestion() {
   if (CurrentQuestionIndex + 1 < ScenarioQuestions.Num()) {
     CurrentQuestionIndex++;
@@ -1621,6 +1671,11 @@ void UPatientVoiceEvaluationComponent::CompleteClinicalDialogueStep() {
   UWorld *World = GetWorld();
   if (!World) {
     return;
+  }
+
+  // Avisa o diretor direto: as bolhas não podem depender de ele deduzir o fim
+  for (TActorIterator<AClinicalProcedureDirector> It(World); It; ++It) {
+    It->NotifyVoiceDialogueCompleted();
   }
 
   // 1. Oculta todos os widgets de diálogo e quiz da cena ao concluir o diálogo

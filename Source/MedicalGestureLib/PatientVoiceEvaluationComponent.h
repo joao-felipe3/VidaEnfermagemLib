@@ -281,6 +281,10 @@ protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	// Acompanha o quiz quando o aluno responde tocando, para a voz continuar da mesma pergunta
+	void SyncQuestionFromQuizWidget();
+	float QuizSyncTimer = 0.0f;
+
 	void InitVoiceCapture();
 	void ProcessVoiceBuffer(const TArray<uint8>& PcmData);
 	static TArray<uint8> BuildWavHeader(int32 PcmDataSize, int32 SampleRate = 16000, int32 Channels = 1, int32 BitsPerSample = 16);
